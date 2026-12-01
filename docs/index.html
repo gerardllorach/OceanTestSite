@@ -1,0 +1,1221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OceanTestSite Technical Notes</title>
+<meta name="description" content="Technical documentation of OceanTestSite: FFT cascades, Jacobian crest sharpening, ripples, whitecaps, surface slicks, ocean shading, wave spectra and the wind-driven and digital-twin generation levels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+<link rel="stylesheet" href="docs.css">
+<script type="importmap">{ "imports": { "three": "/OceanTestSite/lib/three.js/three.module.js" } }</script>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li class="part"><a href="#overview">Overview</a>
+      <ol>
+        <li><a href="#s-system">1 The system in one page</a></li>
+      </ol></li>
+    <li class="part"><a href="#part-graphics">I Graphics</a>
+      <ol>
+        <li><a href="#s-geometry">2 Surface geometry</a></li>
+        <li><a href="#s-fft">3 FFT cascades</a></li>
+        <li><a href="#s-jacobian">4 Sharpening with Jacobians</a></li>
+        <li><a href="#s-ripples">5 Ripples and the wind</a></li>
+        <li><a href="#s-foam">6 Foam</a></li>
+        <li><a href="#s-slicks">7 Surface slicks</a></li>
+        <li><a href="#s-shading">8 Shading</a></li>
+      </ol></li>
+    <li class="part"><a href="#part-theory">II Wave theory</a>
+      <ol>
+        <li><a href="#s-random">9 The random sea</a></li>
+        <li><a href="#s-dispersion">10 Dispersion, capillary waves</a></li>
+        <li><a href="#s-spectra">11 Frequency spectra</a></li>
+        <li><a href="#s-spreading">12 Directional spreading</a></li>
+        <li><a href="#s-slopes">13 Slopes: Cox &amp; Munk</a></li>
+        <li><a href="#s-breaking">14 Breaking and modulation</a></li>
+      </ol></li>
+    <li class="part"><a href="#part-generation">III Generation levels</a>
+      <ol>
+        <li><a href="#s-levels">15 Three levels of control</a></li>
+        <li><a href="#s-graphics-based">16 Graphics-based</a></li>
+        <li><a href="#s-wind">17 Input driven: the wind</a></li>
+        <li><a href="#s-twin">18 Digital twin</a></li>
+      </ol></li>
+    <li class="part"><a href="#part-validation">IV Validation and cost</a>
+      <ol>
+        <li><a href="#s-buoy">19 Virtual buoy</a></li>
+        <li><a href="#s-quality">20 Quality presets</a></li>
+      </ol></li>
+    <li class="part"><a href="#appendix">Appendices</a>
+      <ol>
+        <li><a href="#a-review">A Review findings</a></li>
+        <li><a href="#a-defaults">B Defaults</a></li>
+        <li><a href="#a-refs">C References</a></li>
+      </ol></li>
+  </ol>
+</nav>
+
+<main>
+<article>
+
+<header class="doc-header" id="overview">
+  <div class="meta"><span>OceanTestSite · technical documentation</span><span class="chip">draft, basis for a paper</span>
+    <button class="btn" id="theme-toggle" type="button">Light / dark</button></div>
+  <h1>A real-time spectral ocean, from swell to capillary ripples</h1>
+  <div class="meta"><span>Describes the code at commit <code>786144b</code> (“added surface slicks”), 1 December 2026.</span>
+    <span>Figures are computed live with the simulation’s own modules; each exports as SVG or CSV.</span></div>
+</header>
+
+<div class="abstract">
+  <b>Abstract</b>
+  OceanTestSite renders, in a web browser and in real time, a sea surface that is a random realisation of a
+  directional wave spectrum over five orders of magnitude of wavelength: from the swell and the wind sea (hundreds of
+  metres) to centimetre ripples, and below the pixel as an anisotropic roughness. Two GPU FFT cascades
+  (Tessendorf 2001) carry the sea and the ripples; a precomputed looping texture carries the millimetre-to-centimetre
+  detail; what no layer resolves is kept as slope variance, so that Fresnel reflection, sky reflection and sun glitter
+  stay consistent at every distance (Bruneton et al. 2010). The Jacobian of the horizontal displacement drives
+  three things at once: the sharpening of the crests in the shading, the straining of the ripples by the long waves
+  (Longuet-Higgins &amp; Stewart 1960), and the detection of breaking at four scales, whose foam is stored at the rest
+  position of the water so that it stays with the water and leaves trails. Surface slicks, films of surfactants that damp
+  the short waves, are rendered as a reduction of the short-wave slope variance calibrated against Cox &amp; Munk (1954).
+  The spectra are empirical (Pierson–Moskowitz, JONSWAP, TMA, Elfouhaily) with six directional spreading models,
+  following Horvath (2015). The sea can be set by hand, driven by the wind, or driven by real data (a digital twin, in
+  progress).
+</div>
+
+<div class="callout">
+  <span class="callout-title">How to read this</span>
+  <p>The document is layered by depth. <b>Part I</b> (graphics) explains each rendering technique and cites where it
+  comes from; read it for the “how”. <b>Part II</b> (wave theory) gives the spectra, spreading functions and slope
+  statistics the techniques rely on, with equations. <b>Part III</b> describes the three levels of generation (by
+  hand, from the wind, from real data) and exactly which parameters each level moves. <b>Part IV</b> covers validation
+  and cost. Each section opens with an <i>in short</i> paragraph. Appendix A lists inconsistencies found while writing
+  this; they need a decision before the paper.</p>
+  <p class="where">File names refer to <code>Assets/Ocean/</code> unless a path is given.</p>
+</div>
+
+<!-- ============================================================================================ -->
+<h2 id="s-system" data-sec="1">1 The system in one page</h2>
+
+<p><b>In short.</b> The surface is the sum of independent layers, each covering its own band of wavelengths so that
+no wave is counted twice. Each layer is represented in the cheapest way that is still exact at the distance where it
+matters: geometry for the long waves, normals for the short ones, and a slope distribution (roughness) for what is
+finer than a pixel.</p>
+
+<figure class="fig wide" id="fig-ladder">
+  <div class="fig-controls">
+    <label>Peak period T<sub>p</sub> <input type="range" data-k="Tp" min="2" max="16" step="0.1" value="5"><output data-for="Tp"></output> s</label>
+    <label>Quality <select data-k="quality"><option value="high">high (sea 512²)</option><option value="medium">medium (sea 256²)</option></select></label>
+  </div>
+  <div class="fig-body"></div>
+  <figcaption><span class="fig-num"></span> Wavelength bands of the layers for a sea of peak period T<sub>p</sub>, computed with
+    the constants of <code>SeaSpectrum.js</code> and <code>RippleSpectrum.js</code>. The FFT sea tile is
+    max(512 m, 4 λ<sub>p</sub>) and keeps wavevectors up to half its Nyquist wavenumber; the ripple cascade starts exactly
+    where the sea stops, on a tile of two of its longest wavelengths; the detail ripples start where the ripple grid stops.
+    The dashed lines mark the peak, the four whitecap scales (§6), the small breakers and the slick cut-off (§7), and the
+    gravity–capillary minimum (§10).</figcaption>
+</figure>
+
+<div class="table-wrap"><table>
+  <caption>Layers of the surface (quality “high”, default sea H<sub>m0</sub> = 1 m, T<sub>p</sub> = 5.0 s)</caption>
+  <thead><tr><th>Layer</th><th>Band</th><th>Representation</th><th>Contributes</th><th>Code</th></tr></thead>
+  <tbody>
+    <tr><td>Discrete waves</td><td>any period, set by hand</td><td>Gerstner waves, chained in the vertex shader</td><td>geometry, normal, strain</td><td><code>OceanProjectedGridShader.js</code></td></tr>
+    <tr><td>FFT sea</td><td>512 m → 4 m</td><td>FFT 512², 51 430 components, Tessendorf</td><td>geometry, normal, Jacobian, whitecaps</td><td><code>FFTOcean.js</code>, <code>SeaSpectrum.js</code></td></tr>
+    <tr><td>Ripple cascade</td><td>4 m → 8.9 cm</td><td>FFT 256², 8 m tile, 25 220 components</td><td>geometry near the camera, normal, small breakers</td><td><code>RippleSpectrum.js</code></td></tr>
+    <tr><td>Detail ripples</td><td>8.9 cm → 4 mm</td><td>looping texture array 128² × 64 frames, 17.9 cm tile, capillary–gravity dispersion</td><td>normal near the camera, roughness farther</td><td><code>generateDetailRipples</code>, <code>RippleLoop.js</code></td></tr>
+    <tr><td>Tail</td><td>finer than the above</td><td>slope variance (upwind, crosswind)</td><td>roughness only</td><td><code>tailSigma2</code></td></tr>
+    <tr><td>Whitecaps</td><td>breakers of 4–32 m</td><td>foam state on the sea grid (rest position), 4 scales</td><td>foam, bubbles, damped crests</td><td><code>Foam.js</code></td></tr>
+    <tr><td>Small breakers</td><td>breakers of 1–2 m</td><td>ripple Jacobian; trail in a camera-centred texture</td><td>foam</td><td><code>OceanShaderChunks.js</code>, <code>RippleFoam.js</code></td></tr>
+    <tr><td>Surface slicks</td><td>damp waves &lt; 1 m</td><td>procedural mask, 8 % coverage</td><td>less slope variance</td><td><code>Slicks.js</code></td></tr>
+  </tbody>
+</table></div>
+
+<figure class="fig" id="fig-pipeline">
+  <div class="fig-body">
+  <svg class="diagram" viewBox="0 0 760 330" role="img" aria-label="Per-frame pipeline">
+    <defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z"/></marker></defs>
+    <text x="10" y="18" style="font-weight:600">On a change (CPU)</text>
+    <rect class="box data" x="10" y="30" width="220" height="46" rx="6"/><text x="20" y="49">generateFFTSea</text><text class="small" x="20" y="65">a, φ, ω per texel of the 512² sea grid</text>
+    <rect class="box data" x="10" y="86" width="220" height="46" rx="6"/><text x="20" y="105">generateRipples, …DetailRipples</text><text class="small" x="20" y="121">slope budget, 256² grid, 128² loop</text>
+    <rect class="box data" x="10" y="142" width="220" height="46" rx="6"/><text x="20" y="161">foamCalibration</text><text class="small" x="20" y="177">thresholds per scale, lifetimes</text>
+    <rect class="box data" x="10" y="198" width="220" height="46" rx="6"/><text x="20" y="217">Slicks: field, damping</text><text class="small" x="20" y="233">mask texture, damping per mip</text>
+    <text x="270" y="18" style="font-weight:600">Every frame (GPU render passes)</text>
+    <rect class="box gpu" x="270" y="30" width="220" height="46" rx="6"/><text x="280" y="49">Sea FFT: 1 + 18 + 1 passes</text><text class="small" x="280" y="65">spectrum, Stockham IFFT, maps + mips</text>
+    <rect class="box gpu" x="270" y="86" width="220" height="46" rx="6"/><text x="280" y="105">Ripple FFT: 1 + 16 + 1 passes</text><text class="small" x="280" y="121">same, 256²</text>
+    <rect class="box gpu" x="270" y="142" width="220" height="46" rx="6"/><text x="280" y="161">Foam step (1 pass, ping-pong)</text><text class="small" x="280" y="177">reads the sea maps: J per scale → foam</text>
+    <rect class="box gpu" x="270" y="198" width="220" height="46" rx="6"/><text x="280" y="217">Ripple foam step (1 pass)</text><text class="small" x="280" y="233">96 m window around the camera</text>
+    <text x="530" y="18" style="font-weight:600">Ocean draw (projected grid)</text>
+    <rect class="box gpu" x="530" y="30" width="220" height="102" rx="6"/><text x="540" y="49">Vertex shader</text>
+    <text class="small" x="540" y="66">grid → plane y = 0 (camera rays)</text><text class="small" x="540" y="81">+ Gerstner waves (chained)</text>
+    <text class="small" x="540" y="96">+ sea displacement (damped by foam)</text><text class="small" x="540" y="111">+ ripple displacement, mip by footprint</text>
+    <rect class="box gpu" x="530" y="142" width="220" height="158" rx="6"/><text x="540" y="161">Fragment shader</text>
+    <text class="small" x="540" y="178">slopes + Jacobians of the cascades</text><text class="small" x="540" y="193">ripple strain (inverse stretch)</text>
+    <text class="small" x="540" y="208">slicks, detail ripples</text><text class="small" x="540" y="223">roughness: LEAN mips + tail</text>
+    <text class="small" x="540" y="238">foam: whitecaps, small breakers</text><text class="small" x="540" y="253">mean Fresnel, sky cube, sun BRDF</text>
+    <text class="small" x="540" y="268">tone map, fog</text>
+    <path class="arrow" d="M230 53 H268"/><path class="arrow" d="M230 109 H268"/><path class="arrow" d="M230 165 H268"/>
+    <path class="arrow" d="M490 53 H528"/><path class="arrow" d="M490 109 H528"/><path class="arrow" d="M490 165 H528"/><path class="arrow" d="M490 221 H528"/>
+        <path class="arrow" d="M120 244 V280 H640 V302"/>
+    <text class="small" x="130" y="296">slick uniforms</text>
+  </svg>
+  </div>
+  <figcaption><span class="fig-num"></span> What runs when. The spectra and calibrations are recomputed on the CPU only
+    when a parameter changes; each frame costs 2 log₂N + 2 passes per cascade (all fields written at once with multiple
+    render targets), one foam pass, one ripple-foam pass and the ocean draw.</figcaption>
+</figure>
+
+<!-- ============================================================================================ -->
+<h2 class="part-title" id="part-graphics">Part I — Graphics</h2>
+
+<h3 id="s-geometry" data-sec="2">2 Surface geometry: projected grid and Gerstner waves</h3>
+<p><b>In short.</b> A screen-space grid is projected onto the sea plane along the camera rays, so the mesh is
+centimetric under the camera and metres long at the horizon; the waves displace it.</p>
+
+<p><b>Projected grid.</b> The ocean mesh is a fixed grid (300 k to 1 M vertices depending on the quality) placed in
+front of a “grid camera” that follows the user camera. In the vertex shader each vertex is cast along its camera ray
+onto the plane <i>y</i> = 0 (<code>gridToPlane</code>); the intersection is the <i>rest position</i>
+<b>x</b><sub>0</sub> of the surface point, where every wave field is evaluated (Johanson 2004; the implementation
+follows the tutorial cited in <code>OceanGrid.js</code>). Because the grid is built along the camera rays, the
+undisplaced surface always faces the camera, which allows drawing it opaque with front faces only on mobile GPUs.</p>
+
+<p><b>Mesh footprint.</b> The vertex shader projects the two neighbours of each vertex and takes the larger distance as
+the local mesh size <i>Δ</i>. A cascade of tile <i>L</i> and <i>N</i> texels is sampled at mip level
+\(\ell = \operatorname{clamp}(\log_2(\Delta N / L), 0, \log_2 N)\), so that waves shorter than about three vertices are not put
+into the geometry (they would alias) but are still drawn in the normals by the fragment shader.</p>
+
+<p><b>Discrete (Gerstner) waves.</b> Waves set one by one (a swell, or a sea of a few components in the “low”
+quality) are trochoids (Gerstner 1802; Fournier &amp; Reeves 1986): a particle at rest position <b>x</b><sub>0</sub>
+moves on a circle,</p>
+\[ \mathbf{x} = \mathbf{x}_0 + \hat{\mathbf{k}}\, a\cos\theta, \qquad y = a\sin\theta, \qquad \theta = \mathbf{k}\cdot\mathbf{x}_0 - \omega t + \varphi, \qquad \omega^2 = g k. \]
+<p>The shader <i>chains</i> them: each wave is evaluated at the position displaced by the previous ones, which
+differs at second order from the linear superposition used by the FFT cascades (both conventions are reproduced by the
+analysis of §19). Their strain, the derivatives of the horizontal displacement, is accumulated as
+\(-a k \sin\theta\,(\hat k_x^2, \hat k_z^2, \hat k_x\hat k_z)\) for the ripple strain of §4.3.</p>
+
+<!-- -------------------------------------------------------------------------------------------- -->
+<h3 id="s-fft" data-sec="3">3 FFT cascades</h3>
+<p><b>In short.</b> Tessendorf’s method on the GPU, twice: a 512² sea and a 256² ripple grid. Each grid point is
+one trochoidal wave; one inverse FFT per field per frame gives height, horizontal displacement, slopes and the
+Jacobian terms. Mipmaps of the squared slopes keep the slope variance that the filtering removes (LEAN mapping).</p>
+
+<h4>3.1 Components and fields</h4>
+<p>Each texel (<i>n</i>, <i>m</i>) of an <i>N</i>² grid on a tile of side <i>L</i> holds one wave of wavevector
+\(\mathbf{k} = 2\pi (n, m)/L\), with <i>n</i>, <i>m</i> ∈ [−<i>N</i>/2, <i>N</i>/2). As in Tessendorf (2001), the surface is the linear
+superposition, at the rest position, of</p>
+\[ \begin{gathered} h(\mathbf{x}_0,t) = \sum_{\mathbf{k}} a_{\mathbf{k}}\sin\theta_{\mathbf{k}}, \qquad
+   \mathbf{D}(\mathbf{x}_0,t) = \lambda\sum_{\mathbf{k}} \frac{\mathbf{k}}{k}\, a_{\mathbf{k}}\cos\theta_{\mathbf{k}}, \\
+   \theta_{\mathbf{k}} = \mathbf{k}\cdot\mathbf{x}_0 - \omega_k t + \varphi_{\mathbf{k}}, \end{gathered} \tag{3.1} \]
+<p>so with the choppiness λ = 1 every component is a trochoid. With the complex amplitude
+\(c_{\mathbf{k}}(t) = a_{\mathbf{k}} e^{i(\varphi_{\mathbf{k}} - \omega_k t)}\), every field is
+\(\operatorname{Re}\sum g_{\mathbf{k}} c_{\mathbf{k}} e^{i\mathbf{k}\cdot\mathbf{x}_0}\) with one factor <i>g</i> per field:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Field</th><th>h</th><th>D<sub>x</sub></th><th>D<sub>z</sub></th><th>h<sub>x</sub></th><th>h<sub>z</sub></th><th>D<sub>xx</sub></th><th>D<sub>zz</sub></th><th>D<sub>xz</sub></th></tr></thead>
+  <tbody><tr><td>g(<b>k</b>)</td><td>−i</td><td>λk<sub>x</sub>/k</td><td>λk<sub>z</sub>/k</td><td>k<sub>x</sub></td><td>k<sub>z</sub></td><td>iλk<sub>x</sub>²/k</td><td>iλk<sub>z</sub>²/k</td><td>iλk<sub>x</sub>k<sub>z</sub>/k</td></tr></tbody>
+</table></div>
+<p>The eight fields are real, so their spectra are Hermitian:
+\(F(\mathbf{k}) = \tfrac12\big(g(\mathbf{k})c(\mathbf{k}) + \overline{g(-\mathbf{k})c(-\mathbf{k})}\big)\). Two real fields
+share one complex inverse FFT (\(P = F_a + iF_b\) transforms to \(f_a + i f_b\)), so the eight fields fit in two RGBA
+float textures. The FFT is a radix-2 Stockham scheme (Stockham 1966): log₂<i>N</i> horizontal and log₂<i>N</i> vertical
+passes, each writing both textures at once with multiple render targets. Per frame and cascade there are
+2 log₂<i>N</i> + 2 draws (20 for the sea, 18 for the ripples); each draw is a <code>renderer.render()</code> call
+with its CPU overhead, so the count matters as much as the fill rate. <span class="where">(<code>FFTOcean.js</code>)</span></p>
+
+<p><b>Time precision.</b> The ripples reach ω ≈ 40 rad/s, and ω<i>t</i> in float32 loses precision as <i>t</i> grows. The
+phases are rebased on the CPU in double precision every 600 s, φ′ = φ − ω<i>t</i><sub>0</sub>, and the GPU only sees
+<i>t</i> − <i>t</i><sub>0</sub>.</p>
+
+<p><b>Maps.</b> A final pass writes three half-float textures, mipmapped and repeated:
+(D<sub>x</sub>, h, D<sub>z</sub>), (h<sub>x</sub>, h<sub>z</sub>, D<sub>xx</sub>, D<sub>zz</sub>) and
+(D<sub>xz</sub>, h<sub>x</sub>², h<sub>z</sub>², h<sub>x</sub>h<sub>z</sub>). At any mip level the mean of the squared
+slopes minus the square of the mean slope is the slope variance of the waves the filtering has averaged out:</p>
+\[ \Sigma_\ell = \big\langle \nabla h\,\nabla h^{\mathsf T} \big\rangle_\ell - \langle \nabla h\rangle_\ell \langle \nabla h\rangle_\ell^{\mathsf T}, \tag{3.2} \]
+<p>which is LEAN mapping (Olano &amp; Baker 2010) applied to the ocean as in Bruneton et al. (2010) and Dupuy &amp;
+Bruneton (2012). The fragment shader samples with trilinear filtering at the pixel’s own level, so Σ is exactly the
+roughness of the waves the pixel cannot show.</p>
+
+<h4>3.2 From the spectrum to the grid</h4>
+<p>The amplitudes come from the directional spectrum <i>E</i>(<i>f</i>, θ) = <i>S</i>(<i>f</i>) <i>D</i>(<i>f</i>, θ) of
+Part II. In the wavevector plane its density is (Horvath 2015, appendix A)</p>
+\[ \Psi(k_x,k_z) = E(f,\theta)\,\frac{df}{dk}\,\frac{1}{k} = E(f,\theta)\,\frac{c_g}{2\pi k}, \tag{3.3} \]
+<p>with <i>c<sub>g</sub></i> = dω/d<i>k</i> the group speed and 1/<i>k</i> the Jacobian from polar to Cartesian wavevectors.
+A cell of area Δ<i>k</i>² = (2π/<i>L</i>)² holds the variance <i>a</i>²/2, so</p>
+\[ a_{\mathbf{k}} = r_{\mathbf{k}}\sqrt{2\,\Psi(\mathbf{k})\,\Delta k^2}, \qquad r_{\mathbf{k}} = \sqrt{-\ln u}, \; u \sim \mathcal U(0,1), \tag{3.4} \]
+<p>where <i>r</i> is Rayleigh distributed with mean square 1: with a uniform phase, <i>a</i>e<sup>iφ</sup> is the
+complex Gaussian amplitude of Tessendorf (2001) and Horvath (2015). The random amplitudes produce wave groups and
+occasional steep crests; <code>randomAmplitudes: false</code> gives the deterministic expected amplitude instead. The
+phases and amplitudes are drawn for every texel from separate seeded streams, so changing a setting does not reshuffle
+the others.</p>
+<p>Two choices keep the grid faithful to the spectrum. (i) The sea tile is
+<i>L</i> = max(512 m, 4λ<sub>p</sub>), so that the peak wavelength λ<sub>p</sub> = <i>g T</i><sub>p</sub>²/2π fits four times
+and is sampled by several wavevectors. (ii) Components are kept up to half the Nyquist wavenumber,
+<i>k</i><sub>cut</sub> = 0.5 π<i>N</i>/<i>L</i> (four texels per wavelength); shorter waves would be distorted by
+the bilinear interpolation between texels, and the ripples take over from there. Because the grid samples the
+spectrum coarsely near the peak, the amplitudes are finally rescaled so that the grid holds exactly the variance of the
+target spectrum below <i>f</i><sub>cut</sub>.</p>
+<p>With a finite depth <i>h</i> (TMA, §11) the sea grid uses ω² = <i>gk</i> tanh <i>kh</i> for ω and <i>c<sub>g</sub></i>;
+the ripples stay in deep water, which they are at any depth that matters.</p>
+
+<h4>3.3 Cascades</h4>
+<p>A single 512² grid cannot span 512 m to 4 mm. The surface is therefore split into bands that do not overlap:</p>
+<ul>
+  <li><b>Sea cascade</b>: 512² over <i>L</i> ≥ 512 m, down to λ = 4 m at “high” (8 m at “medium”, 256²).</li>
+  <li><b>Ripple cascade</b>: 256², starting exactly at the sea’s <i>k</i><sub>cut</sub> (<i>k</i><sub>min</sub> = 1.57 rad/m),
+    on a tile of two of those wavelengths, <i>L</i><sub>r</sub> = 4π/<i>k</i><sub>min</sub> = 8 m. The grid spacing
+    <i>k</i><sub>min</sub>/2 guarantees wavevectors from <i>k</i><sub>min</sub> on in every direction. Components go up to
+    0.7 of its Nyquist wavenumber (~2.9 texels per wavelength): 70 rad/m, λ = 8.9 cm. They only show in normals near the
+    camera, where the interpolation error matters less.</li>
+  <li><b>Detail ripples</b>: from 8.9 cm to ~4 mm, a 128² grid on a 17.9 cm tile, synthesised on the CPU as a texture
+    array of 64 frames looping every 4 s (§5.3).</li>
+  <li><b>Tail</b>: the slope variance left over, as roughness only (§5.1).</li>
+</ul>
+<p>Production game water usually overlaps several FFT tiles of different sizes and suppresses the double counting with
+filters; here each band starts where the previous one ends and the slope budget of §5.1 accounts for every band, so
+the total mean square slope is a controlled quantity. The ripple tile repeats every 8 m; this is hidden because the
+ripples are strained differently on every long wave (§4.3) and because the detail tile is sampled rotated by 37°, so its
+repeat is not aligned with the axes.</p>
+<p>The “low” quality has no float render targets: the ripples there are a 128² grid synthesised on the CPU into a
+looping texture array (<code>RippleLoop.js</code>), each ω rounded to a multiple of 2π/4 s so that the loop closes
+(±0.8 rad/s, visible only in the speed of the longest ripples).</p>
+
+<!-- -------------------------------------------------------------------------------------------- -->
+<h3 id="s-jacobian" data-sec="4">4 Sharpening crests with Jacobians</h3>
+<p><b>In short.</b> The horizontal displacement squeezes the surface at the crests. Its Jacobian <i>J</i> measures
+the squeeze, and the renderer uses it four times: the displaced geometry is sharper, the normals divide the slopes by
+the squeeze, the ripples riding on a crest are steepened by it, and the crests that squeeze the surface too much break
+(§6).</p>
+
+<h4>4.1 Choppy waves and the Jacobian</h4>
+<p>The horizontal displacement of (3.1) moves water towards the crests and away from the troughs (Tessendorf’s
+“choppy waves”). Its deformation gradient and Jacobian are</p>
+\[ \begin{gathered} \mathbf M = \mathbf I + \nabla\mathbf D = \begin{pmatrix} 1 + D_{xx} & D_{xz} \\ D_{xz} & 1 + D_{zz}\end{pmatrix}, \\
+   J = \det\mathbf M = (1+D_{xx})(1+D_{zz}) - D_{xz}^2 . \end{gathered} \tag{4.1} \]
+<p><b>M</b> is symmetric because <b>D</b> is the gradient of a potential. <i>J</i> is the area of a patch of surface relative
+to its rest area: 1 on still water, below 1 where the surface is squeezed into a crest, 0 where it folds over. For a
+single trochoid <i>J</i> = 1 − λ<i>ak</i> sin θ: at the crest <i>J</i> = 1 − λ<i>ak</i>, and the Stokes limiting steepness
+<i>ak</i> ≈ 0.44 corresponds to <i>J</i> ≈ 0.56 (λ = 1). This is the basis of the breaking threshold of §6.</p>
+
+<h4>4.2 Normals from the displaced surface</h4>
+<p>The tangents of the displaced surface (<b>x</b><sub>0</sub> + <b>D</b>, <i>h</i>) are</p>
+\[ \mathbf T_x = (1+D_{xx},\; h_x,\; D_{xz}), \qquad \mathbf T_z = (D_{xz},\; h_z,\; 1+D_{zz}), \qquad \mathbf n \propto \mathbf T_z\times\mathbf T_x, \tag{4.2} \]
+<p>which is what the fragment shader computes from the summed fields of both cascades. Equivalently, the slope seen by
+the shading is the rest-position slope divided by the deformation,</p>
+\[ \nabla_{\mathbf x} h = \mathbf M^{-1}\,\nabla_{\mathbf x_0} h \qquad\text{(1D: } h_x / J\text{)}, \tag{4.3} \]
+<p>so the normals turn faster across a squeezed crest and slower across a stretched trough: the crest looks sharp in the
+lighting even where the mesh is too coarse to show it (<a class="figref" href="#fig-jacobian"></a>). This is the
+main reason the shading needs the Jacobian terms D<sub>xx</sub>, D<sub>zz</sub>, D<sub>xz</sub> and not only the slopes.
+The Gerstner waves’ normal is computed from their own tangents in the vertex shader and blended with the cascades’
+by adding slopes (partial-derivative blending, Barré-Brisebois &amp; Hill 2012).</p>
+
+<figure class="fig" id="fig-jacobian">
+  <div class="fig-controls">
+    <label>Steepness <i>ak</i> <input type="range" data-k="ak" min="0.05" max="0.6" step="0.01" value="0.35"><output data-for="ak"></output></label>
+    <label>Choppiness λ <input type="range" data-k="lambda" min="0" max="1.5" step="0.05" value="1"><output data-for="lambda"></output></label>
+  </div>
+  <div class="fig-body"></div>
+  <div class="fig-body"></div>
+  <div class="fig-body"></div>
+  <figcaption><span class="fig-num"></span> One trochoidal component. Top: the horizontal displacement sharpens the crest
+    and flattens the trough. Middle: the Jacobian drops below the breaking threshold at the crest; with λ<i>ak</i> &gt; 1 it
+    becomes negative and the surface loops. Bottom: the slope that the shading sees (4.3) is steeper on the crest flanks
+    than the slope at the rest position.</figcaption>
+</figure>
+
+<h4>4.3 Ripples strained by the long waves</h4>
+<p>Short waves riding on a long wave are not uniform: the orbital velocity of the long wave converges on its front
+face and diverges on its back, so the short waves are compressed on the crests and stretched in the troughs.
+Longuet-Higgins &amp; Stewart (1960) showed, from the radiation stress, that both their amplitude and their wavenumber
+scale to first order with the inverse of the long wave’s stretch, so their slope scales with its square:</p>
+\[ a_r \propto J^{-1}, \qquad k_r \propto J^{-1}, \qquad a_r k_r \propto J^{-2}. \tag{4.4} \]
+<p>The fragment shader applies this anisotropically. With <b>e</b> = ∇<b>D</b> the strain of the long waves (Gerstner and
+FFT sea), the ripple slopes and ripple Jacobian terms are multiplied by</p>
+\[ \mathbf T = (\mathbf I + s\,\mathbf e_{\text{Gerstner}})^{-1}\,(\mathbf I + s\,\mathbf e_{\text{long}})^{-1}, \tag{4.5} \]
+<p>and the ripples’ unresolved slope variance becomes <b>T</b>Σ<b>T</b><sup>T</sup>. One inverse is the amplitude effect of
+(4.4). The wavenumber effect is already produced for the FFT sea by sampling the ripples at the rest position and
+summing the Jacobians in (4.2), but not for the Gerstner waves, whose slopes are added: hence their second inverse.
+Only the direction of the squeeze is affected; ripples whose crests lie along it do not change. The inverse is computed
+by spectral decomposition without angles: with principal stretches μ<sub>1</sub> ≥ μ<sub>2</sub> of <b>I</b> + <b>e</b>
+and <b>P</b><sub>1</sub> = (<b>I</b> + <b>e</b> − μ<sub>2</sub><b>I</b>)/(μ<sub>1</sub> − μ<sub>2</sub>), f(<b>M</b>) =
+f(μ<sub>1</sub>)<b>P</b><sub>1</sub> + f(μ<sub>2</sub>)(<b>I</b> − <b>P</b><sub>1</sub>). The stretches are clamped at
+μ ≥ 0.6: where a crest squeezes the surface to nothing the ripples would grow without bound, whereas in the sea they
+break (micro-breaking, Phillips &amp; Banner 1974); 0.6 caps the slope gain at 1/0.6² ≈ 2.8.</p>
+<p>The factor <i>s</i> (<code>strain</code>) is 1 for the physical effect; larger values exaggerate it, which reads
+as “sharper sea at high wind” (Part III sets it from the wind). <a class="figref" href="#fig-strain"></a> shows the
+effect along one long wave. Debug view 5 shows the principal stretches over the whole sea.</p>
+
+<figure class="fig" id="fig-strain">
+  <div class="fig-controls">
+    <label>Long-wave steepness <i>AK</i> <input type="range" data-k="AK" min="0.05" max="0.4" step="0.01" value="0.25"><output data-for="AK"></output></label>
+    <label>Strain <i>s</i> <select data-k="strain"><option value="0">0 (off)</option><option value="1" selected>1 (physical)</option><option value="3">3</option><option value="10">10 (gale)</option></select></label>
+  </div>
+  <div class="fig-body"></div>
+  <figcaption><span class="fig-num"></span> Ripples sampled at the rest position on a trochoidal long wave. The displaced
+    mesh already squeezes their wavelength on the crest; the strain multiplies their amplitude by 1/<i>J</i><sub>s</sub>,
+    <i>J</i><sub>s</sub> = 1 + <i>s</i>(<i>J</i> − 1), clamped at 0.6 as in <code>inverseStretch</code>. Steeper, shorter ripples on
+    the crests and smooth troughs.</figcaption>
+</figure>
+
+<h4>4.4 After breaking: collapse and trail</h4>
+<p>The geometry also reacts to breaking (§6). A crest that has just broken loses up to 80 % of its height and squeezes
+less (its horizontal displacement is scaled by 1 − 0.6<i>c</i>, with <i>c</i> the collapse state), and its water surges
+forward by <code>surge</code> × the crest height while the collapse grows. Foam and bubbles left behind damp the
+displacement of later crests passing through them by 1 − 0.5 × trail. Because D<sub>xx</sub>, D<sub>zz</sub>,
+D<sub>xz</sub> scale with the displacement, the same damping enters <i>J</i> in the breaking criterion: breaking limits
+itself, and the sea cannot turn white everywhere. The same expressions are used in the foam pass, the vertex shader and
+the fragment shader (<code>dampedSeaDisplacement</code> in <code>OceanShaderChunks.js</code>).</p>
+
+<!-- -------------------------------------------------------------------------------------------- -->
+<h3 id="s-ripples" data-sec="5">5 Ripples and the wind</h3>
+<p><b>In short.</b> The ripples are scaled so that the mean square slope of the whole surface equals the Cox &amp; Munk
+(1954) measurement for the wind. The wind therefore sets how rough the sea is, how aligned the ripples are, how strongly
+they are strained on the crests, and whether there are ripples at all.</p>
+
+<h4>5.1 The slope budget</h4>
+<p>The ripple spectrum is written as a saturation (curvature) spectrum: the omnidirectional density
+<i>F</i>(<i>k</i>) = <i>B</i>(<i>k</i>) <i>k</i><sup>−3</sup>, so that the slope variance per unit ln <i>k</i> is <i>B</i>, and in
+the wavevector plane</p>
+\[ \Psi(k_x,k_z) = B(k)\,k^{-4}\,D(\theta). \tag{5.1} \]
+<p>Three shapes are available (<code>spectrum</code>): <code>'saturation'</code> (default; <i>B</i> constant, Phillips 1958:
+the same slope per octave at any wind), <code>'elfouhaily'</code> (the <i>B</i>(<i>k</i>) of Elfouhaily et al. 1997, which
+moves slope towards centimetre waves as the wind rises, §11.5) and <code>'sea'</code> (strict: the ripples continue the
+sea’s own <i>S</i>(<i>f</i>) and spreading in absolute units). The first two are then scaled to a slope budget. Per axis,
+upwind (<i>u</i>) and crosswind (<i>c</i>) of the ripple direction:</p>
+\[ \sigma^2_{\text{ripples}+\text{tail}} = \kappa(U)\,\max\!\big(0,\; \sigma^2_{\text{C\&M}}(U) - \sigma^2_{\text{Gerstner}} - \sigma^2_{\text{FFT sea}}\big), \tag{5.2} \]
+<p>where the resolved variances are computed exactly from the components (½<i>a</i>²<i>k</i>² each, projected on the
+axes), and κ is the light-wind factor of §5.2. The ripple grid takes 70 % of the budget (with Elfouhaily: the share of
+∫<i>B</i> d ln <i>k</i> that falls on the grid), and the rest is the <i>tail</i>, roughness only (Bruneton et al. 2010).
+For the default sea (H<sub>m0</sub> 1 m, wind 6.8 m/s): Cox &amp; Munk total 0.0376; FFT sea 0.0056; ripple grid 0.0224;
+tail 0.0096. In the strict mode no budget is applied, which matters: a strict JONSWAP or Pierson–Moskowitz spectrum
+carries only about a third to a half of the Cox &amp; Munk slope at 15–20 m/s (0.027 against 0.079 at 15 m/s), and looks
+smoother (§13).</p>
+
+<h4>5.2 How the wind accentuates the ripples</h4>
+<ul>
+  <li><b>Roughness.</b> σ<sup>2</sup><sub>C&amp;M</sub> grows linearly with <i>U</i>₁₀ (upwind 3.16 × 10⁻³ <i>U</i>,
+    crosswind 0.003 + 1.92 × 10⁻³ <i>U</i>), so the ripples and the tail grow with the wind, as does the sun glitter
+    (<a class="figref" href="#fig-wind"></a>a).</li>
+  <li><b>Alignment.</b> With <code>spreadMode: 'wind'</code> (default) the ripples follow a wrapped normal of width
+    σ<sub>θ</sub> that narrows with the wind, linearly in knots from 60° at 7 kn to 15° at 30 kn (b). The total slope is
+    still Cox &amp; Munk’s; only its split between upwind and crosswind follows the spread. Alternatives: a fixed spread,
+    the spreading of the FFT sea continued into the ripple band (<code>'sea'</code>), or <code>'auto'</code>, the spread
+    whose ratio ⟨sin²⟩/⟨cos²⟩ = (1 − <i>e</i>)/(1 + <i>e</i>), <i>e</i> = e<sup>−2σ²</sup>, reproduces Cox &amp; Munk’s
+    crosswind/upwind ratio.</li>
+  <li><b>Onset.</b> Ripples need wind to grow. With <code>lightWind: 'onset'</code> (set by the wind-driven level), 5 % of
+    the budget is kept below 1.3 m/s, the theoretical onset for aerodynamically smooth flow (friction velocity ≈ 5 cm/s,
+    Kahma &amp; Donelan 1988), and all of it from 3 m/s, with a smooth step in between (c). The Cox &amp; Munk fit
+    itself has slopes at zero wind (its intercept comes from the longer waves), so without the onset a calm sea would
+    never be a mirror.</li>
+  <li><b>Strain and breaking.</b> The wind-driven level raises the ripple strain <i>s</i> of (4.5) and the breaking threshold
+    with the wind (§17), so the ripples on the crests sharpen and break more in a gale.</li>
+  <li><b>Spectrum shape.</b> With <code>'elfouhaily'</code> the decimetre waves barely grow with the wind while the
+    centimetre waves grow strongly (Jähne &amp; Riemer 1990), so a strong wind gives short sharp ripples rather than
+    larger ones.</li>
+</ul>
+
+<figure class="fig wide" id="fig-wind">
+  <div class="fig-grid two">
+    <div class="fig-body"></div><div class="fig-body"></div><div class="fig-body"></div><div class="fig-body"></div>
+  </div>
+  <figcaption><span class="fig-num"></span> What the wind sets for the short waves and the foam: (a) the slope budget
+    (Cox &amp; Munk 1954); (b) the directional spread of the ripples; (c) the light-wind onset; (d) the whitecap coverage
+    targeted by the “wind” foam mode (Monahan &amp; O’Muircheartaigh 1980).</figcaption>
+</figure>
+
+<h4>5.3 Detail ripples</h4>
+<p>The band from the end of the ripple grid (8.9 cm) to ~4 mm continues the ripple spectrum (same <i>B</i>, scale and
+directional distribution) on a 128² grid, with the capillary–gravity dispersion ω² = <i>gk</i> + (σ/ρ)<i>k</i>³, so
+centimetre ripples travel at their real speed (0.23 m/s at the 1.7 cm minimum). It is synthesised once on the CPU
+into a 64-frame, 4 s looping texture array of slopes in the wind frame, (<i>s<sub>u</sub></i>, <i>s<sub>c</sub></i>,
+<i>s<sub>u</sub></i>², <i>s<sub>c</sub></i>²) in 8 bits, so that its mipmaps are LEAN maps as well: near the camera it draws
+millimetre-sharp ripples, farther its mips return their variance. Its slope is taken from the tail per axis (never more
+than the tail along either axis), so the total stays the Cox &amp; Munk one (<code>OceanEntity.setRippleTail</code>).</p>
+
+<h4>5.4 Damping by foam</h4>
+<p>Foam smooths the ripples under it: their slopes and variance are multiplied by 1 − 0.8 × foam coverage
+(<code>rippleDamping</code>), which is why whitecaps are surrounded by a smoother, brighter-reflecting patch.</p>
+
+<!-- -------------------------------------------------------------------------------------------- -->
+<h3 id="s-foam" data-sec="6">6 Foam: where it starts, how it lives, what it looks like</h3>
+<p><b>In short.</b> A crest breaks where the Jacobian of the waves longer than a given scale drops below a threshold,
+a little ahead of the crest. The foam is stored on a texture indexed by the rest position of the water, so it moves with
+the water without advection and the crest leaves a trail. Its lifetime, size and bubble depth follow the size of the
+breaker. It is drawn through a lace texture whose histogram is uniform, so ageing foam breaks into a network instead of
+fading evenly.</p>
+
+<h4>6.1 Breaking at every scale</h4>
+<p>The FFT maps are mipmapped: level ℓ holds D<sub>xx</sub>, D<sub>zz</sub>, D<sub>xz</sub> averaged over 2<sup>ℓ</sup>
+texels, where the waves shorter than about 4 × 2<sup>ℓ</sup> texels cancel. The Jacobian <i>J</i><sub>ℓ</sub> computed from
+level ℓ is therefore the squeeze of the waves longer than λ<sub>ℓ</sub> = 4Δ<i>x</i> 2<sup>ℓ</sup> (Δ<i>x</i> = <i>L</i>/<i>N</i>):
+4, 8, 16 and 32 m at “high”. A breaking source is evaluated per scale on the Jacobian predicted τ = 0.3 s ahead,</p>
+\[ s_\ell = \operatorname{clamp}\!\left(\frac{T_\ell - \big(J_\ell + \tau\,\dot J_\ell\big)}{w_\ell},\,0,\,1\right),
+   \qquad w_\ell = \max(0.02,\; 0.5\,\sigma_{J,\ell}), \tag{6.1} \]
+<p>with \(\dot J_\ell\) from the previous frame. Since a wave pattern travels at its phase speed <i>c</i>, the predicted
+Jacobian is the one a distance <i>c</i>τ ahead: breaking starts on the front face, as it does in the sea. The scale of a
+breaker is the coarsest level that breaks, <i>σ</i> = ℓ/3 ∈ [0, 1]. Dupuy &amp; Bruneton (2012) introduced the use of
+the mipmapped Jacobian for whitecap coverage; here it is extended to a per-scale state with memory.</p>
+
+<h4>6.2 State on the rest-position grid</h4>
+<p>In linear waves a water particle orbits around its rest position, so a texture indexed by <b>x</b><sub>0</sub> moves
+with the water: foam written at <b>x</b><sub>0</sub> stays with the water while the breaking crest, a pattern, travels on.
+The trail behind a breaker appears without any advection step. The state is a ping-pong of three half-float textures on
+the sea grid (<code>Foam.js</code>; half float because an 8-bit value stops decaying when <i>x</i>·0.99 rounds back to
+<i>x</i>):</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Channel</th><th>Grows</th><th>Fades</th><th>Used for</th></tr></thead>
+  <tbody>
+    <tr><td>surface foam <i>F</i></td><td>source × Δ<i>t</i>/(<i>T</i>/4), up to 1</td><td>e-folding <i>pT</i></td><td>drawn foam</td></tr>
+    <tr><td>breaking</td><td>towards the source in 0.1 s</td><td>0.4 s</td><td>stage-A whitecap, “active” coverage</td></tr>
+    <tr><td>bubbles</td><td>as the foam</td><td>1.4 <i>pT</i></td><td>bubble cloud under the surface</td></tr>
+    <tr><td>foam × scale</td><td>as the foam, × σ</td><td>as the foam</td><td>scale of the foam (σ = A/R after filtering)</td></tr>
+    <tr><td>collapse per scale</td><td>follows the source after 0.2 <i>T</i></td><td>0.6 <i>T</i></td><td>crest drop, surge (§4.4)</td></tr>
+    <tr><td><i>J</i><sub>ℓ</sub> − 1 per scale</td><td colspan="2">previous frame, for \(\dot J_\ell\)</td><td>prediction</td></tr>
+  </tbody>
+</table></div>
+<p>Here <i>T</i> = √(2πλ/<i>g</i>) is the period of the breaking wave (1.6 s at 4 m, 4.5 s at 32 m) and <i>p</i> the
+<code>persistence</code>. The foam therefore lives about one period of the wave that made it, grows in a quarter of
+it, and the collapse and trail damping are read at the mip whose texel is <code>radius</code> × λ (0.75 λ by default) around
+it: every scale softens its own neighbourhood.</p>
+
+<h4>6.3 How often crests break: two calibrations</h4>
+<p><b>Shape mode</b> (default): a fixed threshold <i>T</i><sub>ℓ</sub> = 0.6 at every scale, i.e. crests break where they are
+squeezed beyond <i>ak</i> ≈ 0.4 (§4.1), whatever the wind.</p>
+<p><b>Wind mode</b>: the total comes from the whitecap coverage of Monahan &amp; O’Muircheartaigh (1980),
+<i>W</i> = 3.84 × 10⁻⁶ <i>U</i>₁₀<sup>3.41</sup> (1 % at 10 m/s, 4 % at 15 m/s, 10 % at 20 m/s), of which about 20 % is
+actively breaking (stage A; Monahan &amp; Lu 1990). The active fraction is split over the scales, either equally
+(<code>'quantile'</code>) or following the breaking-crest length distribution Λ(<i>c</i>) ∝ <i>c</i><sup>−6</sup> of
+Phillips (1985) times the width of the breaking zone (~λ), which favours small breakers (<code>'phillips'</code>). The
+threshold of each scale is the quantile of its fraction under a Gaussian approximation of the Jacobian (§14):</p>
+\[ T_\ell = 1 + \sigma_{J,\ell}\,\Phi^{-1}(p_\ell), \qquad \sigma_{J,\ell}^2 = \lambda^2\!\!\sum_{k\le 2\pi/\lambda_\ell}\!\tfrac12 a_{\mathbf k}^2 k^2 . \tag{6.2} \]
+<p>The scales overlap, <i>J</i> is skewed, and the prediction and damping change the coverage, so (6.2) cannot hit the
+target alone. Every 2 s the mean foam on the GPU is reduced to one texel, read back asynchronously, and a gain on the
+breaking fractions is moved by at most ×2 per step until the drawn coverage matches <i>W</i>.</p>
+
+<h4>6.4 Small breakers: waves of 1–2 m</h4>
+<p>Breakers shorter than the sea grid come from the ripple cascade: its Jacobian at the mip levels of 1 m and 2 m waves,
+strained by the long waves like the ripples (4.5). The ripple tile repeats every 8 m and a threshold would pick the
+same extreme in every tile (a lattice of breakers), so three things break the pattern: (i) the long waves modulate
+their steepness, as short waves steepen on the crests and front faces of long waves (Phillips &amp; Banner 1974),</p>
+\[ J_r' = 1 - m\,(1 - J_r), \qquad m = 1 + 0.6\,\operatorname{clamp}\!\Big(\frac{1 - J_{\text{sea}}}{\sigma_{J,\text{sea}}},\,-1,\,3\Big), \tag{6.3} \]
+<p>(×2.8 on the steepest long crests, ×0.4 in their troughs), and none break where the long waves stretch the surface;
+(ii) the threshold varies smoothly from tile to tile with period-free value noise; (iii) inside a breaking patch only
+the crest lines of the 25–50 cm ripples turn white, found as the Jacobian of that octave (difference of two mip
+levels) below −1 standard deviation (<code>smallShape</code> blends this “crests” look with full patches).</p>
+<p>The breaking crest of a small breaker is drawn everywhere without memory. Its trail has memory
+(<code>RippleFoam.js</code>): a 1024² texture over 96 m around the camera, also at the rest position, scrolled by whole
+texels as the camera moves. Each frame it diffuses (0.01 m²/s), fades with an e-folding time of 1.5 s that varies in
+space and time by ×0.5 to ×2 (value noise), and grows where a crest breaks, saturating:
+<i>v</i> ← <i>v</i> + (1 − e<sup>−14 Δ<i>t</i> s</sup>)(1 − <i>v</i>). Beyond the window the mean of the window (its last mip) is used,
+so the far sea is as white as the near one. No ripple foam is made where the large whitecaps already have foam.</p>
+
+<h4>6.5 The shape of the foam</h4>
+<p>The foam texture has metre-sized texels; the structure below that comes from a tileable 512² detail texture on a 5 m
+tile (1 cm texels): warped Worley cells, F<sub>2</sub> − F<sub>1</sub> (low on the cell edges; Worley 1996), mixed with
+value-noise fBm, and then <i>equalised</i> to a uniform histogram (value → rank). The shader draws foam where
+detail &lt; foam value:</p>
+\[ \begin{gathered} \text{covered} = \operatorname{smoothstep}(0.85\,d,\; 0.85\,d + 0.1,\; F), \\ \text{thickness} = \operatorname{clamp}\big(2.5\,(F - 0.85\,d),0,1\big). \end{gathered} \tag{6.4} \]
+<p>Because <i>d</i> is uniform, the covered fraction follows the foam value <i>F</i> (not exactly: Appendix A quantifies the bias), and as
+<i>F</i> decays the foam does not fade evenly: it retreats to the cell edges and breaks into a lace of thin filaments and
+patches, as aged whitecaps do. Where the detail is finer than the pixel (<code>fwidth</code> of its coordinates), the
+mean coverage <i>F</i> is used instead, read from the mipmapped foam texture, so there is no aliasing at a distance. In
+the wind mode the detail is stretched along the wind from 12 m/s (×1) to 20 m/s (×3): the streaks of Beaufort 7 and
+above. Small breakers and spray foam use the same lace at 2.5× finer scale. The layers combine as
+1 − Π(1 − <i>c<sub>i</sub></i>).</p>
+
+<h4>6.6 Foam shading</h4>
+<p>Foam is a diffuse scatterer, lit by the sky (the sky cube at a blurred level, as an ambient term) and by the sun with
+wrapped lighting (0.6 n·l + 0.4, as light passes through the foam), with a sun factor of 3. Its albedo goes from aged
+(0.45, 0.52, 0.55) to fresh (0.78, 0.84, 0.86) with the thickness, lower in the red because the water in the foam absorbs
+it. Thin foam is partly transparent (opacity 0.45 to 1). Under the surface, the bubble cloud brightens the water with a
+turquoise tint; it is looked up along the refracted view ray at a depth of 0.15 λ of the breaker (0.3–4 m), so it shifts
+with the view angle as a submerged volume does.</p>
+
+<div class="callout note">
+  <span class="callout-title">Also implemented, off by default</span>
+  <p><b>Spray</b> (<code>Spray.js</code>): GPU particles emitted where breaking starts, in proportion to the energy
+  dissipated by a breaking front, ∝ <i>c</i><sup>5</sup> per unit crest length (Duncan 1981; Phillips 1985), plus spume
+  torn off the crests above ~7.5 m/s; diameters drawn from a <i>r</i><sup>−3</sup> law (Veron 2015), launched forward at
+  0.8–1.7 <i>c</i>; landed droplets accumulate in a foam texture at the rest position. The droplets are 1.5–3 cm (they stand
+  for clusters of spray) and are only simulated where they are at least a pixel wide.</p>
+</div>
+
+<!-- -------------------------------------------------------------------------------------------- -->
+<h3 id="s-slicks" data-sec="7">7 Surface slicks</h3>
+<p><b>In short.</b> Slicks are bands of smooth water where a film of surfactants damps the short waves. They are
+rendered as a mask that reduces the slope variance of the waves shorter than 1 m; the glassy look then follows from
+the shading of §8 with no special case. The damping is calibrated so that the slope inside a slick matches the Cox &amp;
+Munk measurement on slick-covered water.</p>
+
+<h4>7.1 What they are</h4>
+<p>Surface slicks are meandering lines of smooth water on the ocean surface, common in coastal seas worldwide (Apel et
+al. 1975). Insoluble organic matter, mostly biogenic, accumulates at the surface where the flow converges and forms a
+film that changes the surface tension and its elasticity. The film damps capillary and short gravity waves (Marangoni
+damping; Alpers &amp; Hühnerfuss 1989), which removes the glitter of the sun and gives the oily, smooth appearance
+(Engel et al. 2017). Mechanisms that make the convergence include internal waves interacting with steep bathymetry,
+tidal fronts, headland fronts, fronts at the edge of submarine groundwater discharge plumes, and Langmuir circulation,
+which lines slicks up along the wind as windrows (Langmuir 1938).</p>
+<p>Whitney et al. (2021) studied them off West Hawai‘i, where they form mostly from internal waves (65 % of the slicks
+sampled; then groundwater discharge 11 %, tidal fronts 6 %, headland fronts 2.5 %). Points relevant for rendering:</p>
+<ul>
+  <li><b>Coverage</b>: 8.3 ± 2.4 % of the nearshore (≤ 6.5 km) surface, mapped from sun-glint satellite images (3.7 m
+    Planet Dove; Gove et al. 2019). The default coverage here is 8 %.</li>
+  <li><b>Geometry</b>: smooth bands 5–200 m wide and at least 500 m long; internal-wave slicks are parallel to the
+    bathymetry, 50–200 m apart, and propagate onshore. The default band spacing here is 120 m.</li>
+  <li><b>Visibility</b>: only between about 4 and 20 km/h of wind (1.1–5.6 m/s). Below, the whole sea is smooth; above,
+    the whole sea is rippled.</li>
+  <li><b>Ecology</b>: in 8 % of the area, slicks held 39 % of the neustonic larval fish, 26 % of the surface zooplankton,
+    75 % of the floating organic debris and 96 % of the floating plastic; most larval taxa were 2–110 times denser inside.
+    Slicks are nursery habitat, which is a reason to model where they are (§18).</li>
+</ul>
+
+<h4>7.2 The mask</h4>
+<p>A tileable field is computed once on the CPU (<code>Slicks.js</code>): periodic Perlin fBm (4 octaves) with a
+periodic domain warp, equalised to ranks <i>r</i> ∈ [0, 1]. Three modes:</p>
+<ul>
+  <li><b>bands</b>: the rank of the distance to the median isoline, |<i>n</i> − median| / |∇<i>n</i>|; dividing by the
+    gradient keeps the bands of nearly even width where the noise is flat. Long, thin, meandering bands.</li>
+  <li><b>patches</b>: <i>r</i> itself; glassy blobs with ragged edges.</li>
+  <li><b>windrows</b>: the bands stretched 4× more along the wind.</li>
+</ul>
+<p>Because the field is equalised, thresholding it at the coverage <i>c</i> covers exactly a fraction <i>c</i> of the
+surface. The texture has two channels: R, the field, thresholded in the shader with a one-pixel <code>fwidth</code>
+edge, so the edges stay sharp even with metre-sized texels (the isolines of a smooth field are smooth curves); and G,
+the mask already thresholded with soft edges and mipmapped, so that far away its mips give the slick fraction of the
+pixel area and distant bands fade instead of aliasing (thresholding a blurred R would lose thin bands). The two are
+blended by the texel-to-pixel ratio. The mask is sampled rotated to the slick direction and stretched along it, with
+anisotropic filtering, on a tile sized so that the mean spacing between band crossings is the chosen
+<code>spacing</code>.</p>
+
+<figure class="fig" id="fig-slicks">
+  <div class="fig-controls">
+    <label>Mode <select data-k="mode"><option value="bands">bands</option><option value="patches">patches</option></select></label>
+    <label>Coverage <input type="range" data-k="coverage" min="0.01" max="0.3" step="0.01" value="0.08"><output data-for="coverage"></output></label>
+  </div>
+  <div class="fig-grid two">
+    <div class="slick-canvas"><canvas aria-label="Slick mask, one tile"></canvas>
+      <p class="where">One tile of the field (256² here, 512² in the app) thresholded at the coverage; orange is slick.
+        <span data-out="crossings"></span> median crossings per tile.</p></div>
+    <div><div class="fig-body slick-cov"></div></div>
+  </div>
+  <div class="fig-body slick-chart"></div>
+  <figcaption><span class="fig-num"></span> Surface slicks. Left: the mask, computed with <code>slickField</code>. Right:
+    the coverage the app uses as the wind rises (<code>windDependent</code>). Bottom: the mean square slope of clean and
+    slick-covered water measured by Cox &amp; Munk (1954), and the slope of the simulated surface inside a slick for a
+    Pierson–Moskowitz sea at each wind (ripple budget of §5.1, damping of §7.3; computed when the figure scrolls into
+    view).</figcaption>
+</figure>
+
+<h4>7.3 Damping, scale by scale</h4>
+<p>The film acts on the short waves only. In a slick the slope variance of the waves shorter than
+<code>wavelength</code> = 1 m is reduced by <code>damping</code> = 0.85, an amplitude factor <i>d</i> = √(1 − 0.85) = 0.39
+(the order of the 3–10 dB radar contrast of slicks at centimetre waves). Each layer is damped at its own scale:</p>
+<ul>
+  <li>the detail ripples and the tail (all centimetric) as a whole: slopes × <i>d</i>, variance × <i>d</i>²;</li>
+  <li>the ripple cascade only below the mip level where the waves shorter than 1 m average out,
+    ℓ<sub>s</sub> = log₂(1 m / 4Δ<i>x</i>): its slopes become s<sub>long</sub> + <i>d</i>(s − s<sub>long</sub>), with s<sub>long</sub>
+    read at ℓ<sub>s</sub> (or at the pixel’s level if coarser);</li>
+  <li>its unresolved variance at the pixel’s level ℓ by the share φ(ℓ) of it that is shorter than 1 m, precomputed per mip from
+    the components: Σ × (1 − (1 − <i>d</i>²) φ(ℓ));</li>
+  <li>the FFT sea (λ ≥ 4 m) is not damped.</li>
+</ul>
+<p>This is close to the measurement without further tuning. Cox &amp; Munk (1954) found a mean square slope of
+0.003 + 5.12 × 10⁻³ <i>U</i> on clean water and 0.008 + 1.56 × 10⁻³ <i>U</i> on slick-covered water. For the default sea
+at 6.8 m/s the simulation gives 0.0376 clean and 0.0188 in a slick, against 0.0379 and 0.0186 measured. Over the winds at
+which slicks are seen (2–8 m/s) the simulated in-slick slope stays within about 20 % of the measured one
+(<a class="figref" href="#fig-slicks"></a>, bottom). Above 8 m/s it grows faster than the measurement, because a fixed
+fraction of a growing short-wave slope is removed, while Cox &amp; Munk’s film damped more of it as the wind rose; the
+default coverage is zero there, so this does not show, but a damping that grows with the wind would fit the whole
+range (Appendix A).</p>
+
+<h4>7.4 The wind, and why slicks look glassy</h4>
+<p>With <code>windDependent</code> (default), the coverage falls from its value at 4 m/s to zero at 8 m/s (the wind breaks
+the films up), and between 2 and 6 m/s the bands turn to run along the wind and stretch up to 4× (Langmuir
+windrows). Nothing else is special about a slick in the renderer: with less slope variance, the mean Fresnel term is
+higher at grazing angles, the sky is reflected from a sharper mip level, and the sun glitter concentrates. Towards the
+horizon a slick therefore shows as a bright, glassy band, because the rough water around it reflects a blurred and
+darker sky; under the sun it shows as a dark band in the glitter, as in the satellite images used to map them. Debug view
+9 shows the mask in red.</p>
+
+<div class="callout review">
+  <span class="callout-title">Limits</span>
+  <p>The mask is statistical: it reproduces coverage, spacing and appearance, not the physics that places a slick. It
+  does not propagate (internal-wave slicks move onshore), does not follow the bathymetry, and does not accumulate foam or
+  debris. Possible next steps: drive the mask from a convergence field (an internal-tide model, or the surface currents
+  of HF radar), or from satellite glint maps for the digital twin.</p>
+</div>
+
+<!-- -------------------------------------------------------------------------------------------- -->
+<h3 id="s-shading" data-sec="8">8 Shading</h3>
+<p><b>In short.</b> Bruneton, Neyret &amp; Holzschuch (2010): what is resolved bends the normal; what is not is a Gaussian
+slope distribution, anisotropic along and across the wind, and the Fresnel term, the sky reflection and the sun BRDF are
+averaged over it. The same surface therefore looks the same from 1 m and from 10 km.</p>
+
+<h4>8.1 Normal and roughness</h4>
+<p>The normal comes from (4.2) with the summed fields of both cascades (strained and damped ripples included), plus the
+Gerstner slopes and the detail ripples. The roughness is the slope covariance of everything finer than the pixel, in
+the wind frame (<i>u</i>, <i>c</i>):</p>
+\[ (\sigma_u^2, \sigma_c^2) = \text{(3.2) of the sea} + \mathbf T\big(\text{(3.2) of the ripples} + \Sigma_{\text{detail}} + \Sigma_{\text{tail}}\big)\mathbf T^{\mathsf T}\ (\text{damped}) + 2\times10^{-4}. \tag{8.1} \]
+
+<h4>8.2 Fresnel, sky and sun</h4>
+<p><b>Mean Fresnel.</b> The Fresnel reflectance of water averaged over Gaussian slopes of standard deviation σ<sub>V</sub>
+along the view azimuth is approximated as in Bruneton et al. (2010),</p>
+\[ \bar F(\theta_V) \approx 0.02 + 0.98\,\frac{(1-\cos\theta_V)^{\,5\exp(-2.69\,\sigma_V)}}{1 + 22.7\,\sigma_V^{1.5}}, \tag{8.2} \]
+<p>which reduces to Schlick’s approximation (Schlick 1994) for σ<sub>V</sub> = 0 and removes the aliasing of the grazing
+reflection (<a class="figref" href="#fig-fresnel"></a>).</p>
+<p><b>Sky.</b> The skybox is rendered once into a 256 px cube map with mipmaps. Rough water reflects a cone of about
+2σ<sub>V</sub>, read at mip log₂(2σ<sub>V</sub>/0.0061) (0.0061 rad is one texel). Rays reflected downwards (the back of
+a steep crest) would hit another wave; they are mirrored upwards instead of clamped at the horizon. The cube values are
+converted with the inverse of the final tone map, so that a perfect mirror shows exactly the skybox.</p>
+<p><b>Sun glitter.</b> The sun is reflected by the facets whose slope ζ sends it into the camera, with probability given
+by the anisotropic Gaussian slope density, Smith shadowing–masking (Smith 1967) and Fresnel at the half vector
+(Ross, Dion &amp; Potvin 2005; Bruneton et al. 2010):</p>
+\[ \begin{gathered} \rho_{\text{sun}} = \frac{F(\mathbf v\cdot\mathbf h)\; p(\zeta_u,\zeta_c)}{4\,\big(1 + \Lambda(\mathbf l) + \Lambda(\mathbf v)\big)\,(\mathbf n\cdot\mathbf v)\,(\mathbf n\cdot\mathbf h)^4}, \\
+   \Lambda(\nu) = \frac{e^{-\nu^2} - \nu\sqrt\pi\,\operatorname{erfc}\nu}{2\nu\sqrt\pi},\qquad \nu = \frac{\cot\theta}{\sqrt2\,\sigma}. \end{gathered} \tag{8.3} \]
+<p>Because σ<sub>u</sub> &gt; σ<sub>c</sub>, the glitter is elongated towards the sun, as in photographs of a wind-blown sea.</p>
+<p><b>Water body and composition.</b> The light scattered up from the water is an empirical deep-blue colour times
+(2 + sun diffuse), with the rippled normal so that the ripples still show where the reflection is weak (looking down).
+The final colour is <i>F̄</i> sky + (1 − <i>F̄</i>) water + sun, then foam over it (§6.6), a tone map
+1 − e<sup>−0.99 <i>c</i></sup> (from David Li’s WebGL waves), and squared-exponential fog.</p>
+
+<figure class="fig" id="fig-fresnel">
+  <div class="fig-body"></div>
+  <figcaption><span class="fig-num"></span> Mean Fresnel reflectance (8.2) against the view angle for slope standard
+    deviations σ<sub>V</sub> along the view azimuth. Roughness lowers the reflectance at grazing angles, which is why a smooth
+    slick is brighter than the water around it towards the horizon.</figcaption>
+</figure>
+
+<h4>8.3 Simple shading and debug views</h4>
+<p>The “low” quality uses a cheaper path (<code>SIMPLE_SHADING</code>): Gerstner geometry only, Schlick Fresnel against a
+sky gradient, a Phong sun, and the looping ripples; options add back the sky cube and the rough Fresnel. Ten debug views
+expose the intermediate quantities: Fresnel, normal, roughness, resolved ripple slopes, long-wave stretch, foam, the
+Jacobian with its thresholds, foam by breaking scale, and the slicks.</p>
+
+<div class="callout review">
+  <span class="callout-title">Not modelled yet</span>
+  <p>Subsurface scattering (the turquoise of thin, sunlit crests), refraction of the sea floor, shadows of the waves on
+  themselves beyond Smith masking, and the reflection of objects. The water colour is a constant tuned by eye.</p>
+</div>
+
+<!-- ============================================================================================ -->
+<h2 class="part-title" id="part-theory">Part II — Wave theory</h2>
+<p>This part collects the oceanography behind Part I: what a wave spectrum is, the empirical spectra and spreading
+functions implemented, and the statistics of slopes and breaking. Holthuijsen (2007), Young (1999) and Ochi (1998) are
+good general references; Horvath (2015) adapts much of it to computer graphics.</p>
+
+<h3 id="s-random" data-sec="9">9 The random sea</h3>
+<p><b>In short.</b> A wind sea is, to first order, a sum of independent sinusoids with random phases; its
+statistics are fully described by how the variance is distributed over frequency and direction.</p>
+<p>The elevation is modelled as a Gaussian random process,</p>
+\[ \eta(\mathbf x, t) = \sum_i a_i\cos(\mathbf k_i\cdot\mathbf x - \omega_i t + \varphi_i), \qquad \overline{\eta^2} = \sum_i \tfrac12 a_i^2 = m_0 , \tag{9.1} \]
+<p>with the directional variance density <i>E</i>(<i>f</i>, θ) = <i>S</i>(<i>f</i>) <i>D</i>(<i>f</i>, θ), ∫<i>D</i> dθ = 1, so that ½ Σ<i>a</i>² over a
+cell is <i>E</i> Δ<i>f</i> Δθ (Horvath 2015, eq. 15). The spectral moments are <i>m<sub>n</sub></i> = ∫ <i>f</i><sup>n</sup> <i>S</i>(<i>f</i>) d<i>f</i>; the
+significant wave height is <i>H</i><sub>m0</sub> = 4√<i>m</i><sub>0</sub> and the peak period <i>T</i><sub>p</sub> = 1/<i>f</i><sub>p</sub> is where <i>S</i>
+is largest. The conversion to wavevectors is (3.3). Directions follow the oceanographic convention: degrees clockwise
+from north, where the waves come <i>from</i>.</p>
+<p><b>Two discretisations</b> are implemented. The FFT grid (§3.2) samples wavevectors on a regular grid. The Gerstner sea
+(<code>generateSea</code>, used without float render targets) splits the frequency range into log-spaced bins with one
+component each: a random frequency inside the bin, <i>a</i> = √(2<i>S</i>(<i>f</i>)Δ<i>f</i>), and a direction drawn from
+<i>D</i>(<i>f</i>, ·) by inverse transform sampling. Every component has its own frequency and direction, so the sea is
+short-crested and does not repeat.</p>
+<p><b>Why trochoids.</b> Each component is given the horizontal displacement of a Gerstner wave. In deep water this
+is the first-order Lagrangian solution: the same elevation spectrum, but sharper crests and flatter troughs than the
+Eulerian sinusoid, as observed. The superposition of trochoids is not a trochoid and can loop where the components add up
+(Σ<i>ak</i> &gt; 1), which is where <i>J</i> &lt; 0 (yellow in debug view 7).</p>
+
+<h3 id="s-dispersion" data-sec="10">10 Dispersion and capillary waves</h3>
+<p>Each layer uses the dispersion relation appropriate to its band:</p>
+\[ \begin{aligned} \omega^2 &= g k\tanh(kh) && \text{sea, with a depth}\\ \omega^2 &= g k && \text{sea in deep water, ripples}\\
+   \omega^2 &= g k + \tfrac{\sigma}{\rho}k^3 && \text{detail ripples} \end{aligned} \tag{10.1} \]
+<p>with σ/ρ = 7.4 × 10⁻⁵ m³/s². The capillary term makes waves shorter than about 1.7 cm (<i>k<sub>m</sub></i> = √(<i>gρ</i>/σ)
+≈ 370 rad/m) travel <i>faster</i> as they get shorter; the phase speed has its minimum, 0.23 m/s, there
+(<a class="figref" href="#fig-dispersion"></a>). These capillary waves are restored by surface tension, which is why a
+surfactant film (§7) damps them so effectively. At the end of the ripple grid (8.9 cm) neglecting the capillary term changes
+ω by about 2 %; for the detail band it matters and is included.</p>
+<figure class="fig" id="fig-dispersion">
+  <div class="fig-body"></div>
+  <figcaption><span class="fig-num"></span> Phase speed against wavelength for deep-water gravity waves, capillary–gravity
+    waves, and gravity waves in 10 m of water (<code>SeaSpectrum.dispersion</code>).</figcaption>
+</figure>
+
+<h3 id="s-spectra" data-sec="11">11 Frequency spectra</h3>
+<p><b>In short.</b> Four empirical spectra are implemented. Pierson–Moskowitz is a sea in equilibrium with the wind;
+JONSWAP adds a fetch and a sharper peak; TMA attenuates JONSWAP in shallow water; Elfouhaily spans the whole range from
+the peak to the capillary waves. All of them are drawn at their exact variance.</p>
+
+<figure class="fig wide" id="fig-spectra">
+  <div class="fig-controls">
+    <label>U<sub>10</sub> <input type="range" data-k="U" min="2" max="20" step="0.5" value="10"><output data-for="U"></output> m/s</label>
+    <label>Fetch <input type="range" data-k="fetch" data-log min="0" max="3" step="0.02" value="2"><output data-for="fetch"></output> km</label>
+    <label>Depth (TMA) <input type="range" data-k="depth" min="2" max="100" step="1" value="15"><output data-for="depth"></output> m</label>
+  </div>
+  <div class="fig-body"></div>
+  <p class="where ui" data-out="stats"></p>
+  <div class="fig-body"></div>
+  <figcaption><span class="fig-num"></span> Top: the frequency spectra that the wind-driven level (§17) gives to the sea
+    for each model, from <code>PhysicsBased.targetOf</code> and <code>SeaSpectrum.spectralDensity</code>, with the frequency where the
+    FFT sea grid ends. Bottom: the saturation spectrum of Elfouhaily et al. (1997) for four winds; the short-wave part
+    rises towards the gravity–capillary peak as the wind strengthens, while the decimetre waves change little.</figcaption>
+</figure>
+
+<h4>11.1 Phillips’ equilibrium range</h4>
+<p>Phillips (1958) argued that above the peak the spectrum is saturated by breaking, so that it depends only on
+<i>g</i>: <i>S</i>(<i>f</i>) = α<i>g</i>²(2π)<sup>−4</sup><i>f</i><sup>−5</sup>, equivalently <i>F</i>(<i>k</i>) ∝ <i>k</i><sup>−3</sup> or a constant saturation
+<i>B</i>. This is the <code>'saturation'</code> ripple spectrum (5.1). Later work (e.g. Phillips 1985) gives an
+<i>f</i><sup>−4</sup> range just above the peak; the empirical spectra below keep <i>f</i><sup>−5</sup>.</p>
+
+<h4>11.2 Pierson–Moskowitz (1964)</h4>
+\[ S(\omega) = \frac{\alpha g^2}{\omega^5}\exp\!\Big[-\beta\Big(\frac{\omega_0}{\omega}\Big)^4\Big], \quad \alpha = 8.1\times10^{-3},\ \beta = 0.74,\ \omega_0 = \frac{g}{U_{19.5}}, \tag{11.1} \]
+<p>a fully developed sea: ω<sub>p</sub> = 0.877 <i>g</i>/<i>U</i><sub>19.5</sub> and <i>H</i><sub>m0</sub> = 0.21 <i>U</i><sub>19.5</sub>²/<i>g</i>
+≈ 0.22 <i>U</i>₁₀²/<i>g</i>. When <i>T</i><sub>p</sub> is not given, the sea uses the Pierson–Moskowitz peak period for its
+<i>H</i><sub>m0</sub>, <i>T</i><sub>p</sub> ≈ 5√<i>H</i><sub>m0</sub>.</p>
+
+<h4>11.3 JONSWAP (Hasselmann et al. 1973)</h4>
+\[ \begin{gathered} S(f) = \alpha g^2(2\pi)^{-4} f^{-5}\exp\!\Big[-\tfrac54\Big(\frac{f_p}{f}\Big)^4\Big]\,\gamma^{\,r}, \\
+   r = \exp\!\Big[-\frac{(f-f_p)^2}{2\sigma^2 f_p^2}\Big],\qquad \sigma = \begin{cases}0.07 & f\le f_p\\ 0.09 & f>f_p\end{cases} \end{gathered} \tag{11.2} \]
+<p>with γ = 3.3 on average (γ = 1 is Pierson–Moskowitz). The implementation normalises the shape numerically so that
+<i>m</i><sub>0</sub> = (<i>H</i><sub>m0</sub>/4)², rather than through α. The fetch-limited growth laws, with
+<i>X̃</i> = <i>gX</i>/<i>U</i>₁₀²,</p>
+\[ \frac{g^2 m_0}{U_{10}^4} = 1.6\times10^{-7}\,\tilde X, \qquad \frac{f_p U_{10}}{g} = 3.5\,\tilde X^{-0.33}, \tag{11.3} \]
+<p>give <i>H</i><sub>m0</sub> and <i>T</i><sub>p</sub> from wind and fetch (<code>WindSea.js</code>). Growth stops at
+<i>X̃</i> ≈ 1.9 × 10⁴, where the JONSWAP <i>H</i><sub>m0</sub> reaches the Pierson–Moskowitz one (the peak periods then agree within
+0.5 %): 193 km of fetch at 10 m/s, 434 km at 15 m/s (<a class="figref" href="#fig-growth"></a>).</p>
+
+<h4>11.4 TMA (Bouws et al. 1985)</h4>
+<p>In finite depth <i>h</i> the spectrum is JONSWAP times the Kitaigorodskii depth attenuation (Kitaigorodskii et al.
+1975), in the approximation of Thompson &amp; Vincent (1983), less than 4 % error (Horvath 2015):</p>
+\[ \Phi(\omega_h) \approx \begin{cases} \tfrac12\omega_h^2 & \omega_h\le1\\ 1-\tfrac12(2-\omega_h)^2 & 1<\omega_h<2 \\ 1 & \omega_h \ge 2\end{cases},
+   \qquad \omega_h = \omega\sqrt{h/g}. \tag{11.4} \]
+<p>The long waves feel the bottom and are attenuated; the short ones are not. With a depth, the FFT sea also uses the
+finite-depth dispersion (10.1). The drawn <i>H</i><sub>m0</sub> is the attenuated one.</p>
+<figure class="fig" id="fig-tma">
+  <div class="fig-body"></div>
+  <figcaption><span class="fig-num"></span> Kitaigorodskii depth attenuation (11.4), <code>SeaSpectrum.depthAttenuation</code>.</figcaption>
+</figure>
+
+<h4>11.5 Elfouhaily et al. (1997): from the peak to the capillary waves</h4>
+<p>A single omnidirectional wavenumber spectrum <i>S</i>(<i>k</i>) = <i>k</i><sup>−3</sup>(<i>B<sub>l</sub></i> + <i>B<sub>h</sub></i>), built to match both
+the JONSWAP peak and the slopes of Cox &amp; Munk:</p>
+\[ \begin{gathered} B_l = \tfrac12\alpha_p\frac{c_p}{c}F_p, \qquad F_p = L_{PM}\,J_p\,\exp\!\Big[-\frac{\Omega}{\sqrt{10}}\Big(\sqrt{k/k_p}-1\Big)\Big], \\
+   B_h = \tfrac12\alpha_m\frac{c_m}{c}\exp\!\Big[-\tfrac14\Big(\frac{k}{k_m}-1\Big)^2\Big]L_{PM}J_p , \end{gathered} \tag{11.5} \]
+<p>with <i>L<sub>PM</sub></i> = exp[−5/4 (<i>k<sub>p</sub></i>/<i>k</i>)²], <i>J<sub>p</sub></i> = γ<sup>Γ</sup>,
+Γ = exp[−(√(<i>k</i>/<i>k<sub>p</sub></i>) − 1)²/2σ²], γ = 1.7 (0.84 &lt; Ω &lt; 1) or 1.7 + 6 log₁₀Ω (1 &lt; Ω &lt; 5),
+σ = 0.08(1 + 4Ω<sup>−3</sup>), α<sub>p</sub> = 0.006√Ω, <i>k<sub>p</sub></i> = <i>g</i>(Ω/<i>U</i>₁₀)², <i>c</i> =
+√(<i>g</i>/<i>k</i> (1 + (<i>k</i>/<i>k<sub>m</sub></i>)²)), <i>k<sub>m</sub></i> = 370 rad/m, <i>c<sub>m</sub></i> = 0.23 m/s, and
+α<sub>m</sub> = 0.01(1 + ln(<i>u</i><sub>*</sub>/<i>c<sub>m</sub></i>)) for <i>u</i><sub>*</sub> ≤ <i>c<sub>m</sub></i>, 0.01(1 + 3 ln(<i>u</i><sub>*</sub>/<i>c<sub>m</sub></i>)) above.
+The friction velocity uses the drag coefficient of Wu (1982), <i>C</i><sub>10</sub> = (0.8 + 0.065 <i>U</i>₁₀) × 10⁻³. Ω =
+<i>U</i>₁₀/<i>c<sub>p</sub></i> is the inverse wave age, 0.84 for a fully developed sea, from the fetch as
+Ω = 0.84 tanh[(<i>X̃</i>/2.2 × 10⁴)<sup>0.4</sup>]<sup>−0.75</sup>. In light wind the 1–4 m waves (<i>B<sub>l</sub></i>) carry most of
+the short-wave slope; in strong wind the centimetre waves (<i>B<sub>h</sub></i>) do. The spectrum is used both for the sea
+(<code>spectrum: 'elfouhaily'</code>, with <i>H</i><sub>m0</sub> and <i>T</i><sub>p</sub> derived from it) and for the shape of the ripples.</p>
+
+<h3 id="s-spreading" data-sec="12">12 Directional spreading</h3>
+<p><b>In short.</b> How the energy at each frequency spreads in direction. Waves at the peak are the most aligned; a
+young sea spreads more than an old one. Six models are available, all normalised exactly.</p>
+<p>The width is reported as the circular spread σ₁ = √(2(1 − <i>m</i>₁)), <i>m</i>₁ = ∫<i>D</i> cos θ dθ (Kuik et al. 1988). The
+models (<code>DirectionalSpreading.js</code>):</p>
+<ul>
+  <li><b>cos<sup>2s</sup>(θ/2)</b> (Longuet-Higgins et al. 1963), normalised by ∫ = 2√π Γ(<i>s</i> + ½)/Γ(<i>s</i> + 1), with
+    σ₁ = √(2/(<i>s</i> + 1)). <code>constant</code>: the same <i>s</i> at every frequency, from a chosen σ₁.</li>
+  <li><b>Mitsuyasu et al. (1975)</b>, cloverleaf buoy: <i>s</i> = <i>s<sub>p</sub></i>(<i>f</i>/<i>f<sub>p</sub></i>)⁵ below the peak and
+    <i>s<sub>p</sub></i>(<i>f</i>/<i>f<sub>p</sub></i>)<sup>−2.5</sup> above, <i>s<sub>p</sub></i> = 11.5 (<i>U</i>₁₀/<i>c<sub>p</sub></i>)<sup>−2.5</sup>.</li>
+  <li><b>Hasselmann, Dunckel &amp; Ewing (1980)</b>, JONSWAP pitch-roll buoy: <i>s</i> = 6.97(<i>f</i>/<i>f<sub>p</sub></i>)<sup>4.06</sup>
+    below 1.05 <i>f<sub>p</sub></i>, 9.77(<i>f</i>/<i>f<sub>p</sub></i>)<sup>μ</sup> above, μ = −2.33 − 1.45(<i>U</i>₁₀/<i>c<sub>p</sub></i> − 1.17).</li>
+  <li><b>Donelan, Hamilton &amp; Hui (1985)</b>, wave-staff array: <i>D</i> = β sech²(βθ)/(2 tanh βπ), β = 2.61(<i>f</i>/<i>f<sub>p</sub></i>)<sup>1.3</sup>
+    for 0.56 &lt; <i>f</i>/<i>f<sub>p</sub></i> &lt; 0.95, 2.28(<i>f</i>/<i>f<sub>p</sub></i>)<sup>−1.3</sup> for 0.95–1.6, 1.24 outside.</li>
+  <li><b>Donelan + Banner (1990)</b> above 1.6 <i>f<sub>p</sub></i>: β = 10<sup>−0.4 + 0.8393 exp[−0.567 ln((<i>f</i>/<i>f<sub>p</sub></i>)²)]</sup>
+    (continuous at 1.6, β = 1.24). This is Horvath’s default.</li>
+  <li><b>Goda &amp; Suzuki (1975)</b>: the Mitsuyasu shape with a chosen peak <i>s</i><sub>max</sub>: 10 for wind waves, 25 for young
+    swell, 75 for old swell (Goda 2000). The wind-driven level uses <i>s</i><sub>max</sub> = 40.</li>
+</ul>
+<p>When a wind-dependent model has no wind, it uses the wind of a JONSWAP sea with the same <i>H</i><sub>m0</sub> and <i>T</i><sub>p</sub>,
+obtained by inverting (11.3); a sea with a longer <i>T</i><sub>p</sub> than a fully developed one for its height (swell-like) gives a
+lighter wind and so a narrower spreading. Horvath’s “swell” parameter (an extra cos<sup>2<i>s</i><sub>ξ</sub></sup> factor) is not
+implemented; Goda’s <i>s</i><sub>max</sub> plays a similar role.</p>
+
+<figure class="fig wide" id="fig-spreading">
+  <div class="fig-controls">
+    <label>Model <select data-k="model">
+      <option value="constant">Constant σ₁</option><option value="mitsuyasu">Mitsuyasu</option><option value="hasselmann">Hasselmann</option>
+      <option value="donelan">Donelan</option><option value="donelanBanner" selected>Donelan + Banner</option><option value="goda">Goda &amp; Suzuki</option></select></label>
+    <label>U₁₀/c<sub>p</sub> <input type="range" data-k="iwa" min="0.83" max="3" step="0.01" value="1.2"><output data-for="iwa"></output></label>
+    <label>s<sub>max</sub> <input type="range" data-k="smax" min="5" max="100" step="1" value="40"><output data-for="smax"></output></label>
+    <label>σ₁ (constant) <input type="range" data-k="spread" min="5" max="80" step="1" value="30"><output data-for="spread"></output>°</label>
+  </div>
+  <div class="fig-grid two"><div class="fig-body"></div><div class="fig-body"></div></div>
+  <figcaption><span class="fig-num"></span> Left: <i>D</i>(<i>f</i>, θ) of the selected model at four frequencies. Right: the spread σ₁
+    of all six models against <i>f</i>/<i>f<sub>p</sub></i> at the same inverse wave age (the selected one is thicker). Mitsuyasu and
+    Hasselmann depend on <i>U</i>₁₀/<i>c<sub>p</sub></i>; the others do not.</figcaption>
+</figure>
+
+<figure class="fig" id="fig-polar">
+  <div class="fig-controls">
+    <label>Spectrum <select data-k="model"><option value="pm">Pierson–Moskowitz</option><option value="jonswap" selected>JONSWAP</option><option value="tma">TMA</option><option value="elfouhaily">Elfouhaily</option></select></label>
+    <label>U<sub>10</sub> <input type="range" data-k="U" min="3" max="20" step="0.5" value="10"><output data-for="U"></output> m/s</label>
+    <label>Fetch <input type="range" data-k="fetch" data-log min="0" max="3" step="0.02" value="2"><output data-for="fetch"></output> km</label>
+    <label>Depth <input type="range" data-k="depth" min="2" max="100" step="1" value="20"><output data-for="depth"></output> m</label>
+    <label>Spreading <select data-k="spreadModel"><option value="constant">Constant</option><option value="mitsuyasu">Mitsuyasu</option><option value="hasselmann">Hasselmann</option><option value="donelan">Donelan</option><option value="donelanBanner">Donelan + Banner</option><option value="goda" selected>Goda &amp; Suzuki</option></select></label>
+    <label>s<sub>max</sub> <input type="range" data-k="smax" min="5" max="100" step="1" value="40"><output data-for="smax"></output></label>
+    <label>Wind from <input type="range" data-k="dir" min="0" max="355" step="5" value="45"><output data-for="dir"></output>°</label>
+  </div>
+  <div class="fig-body"><canvas class="polar" aria-label="Polar directional spectrum"></canvas></div>
+  <div class="colorbar"><span>−30 dB</span><span class="bar"></span><span>max</span></div>
+  <p class="where ui" data-out="polar" style="text-align:center"></p>
+  <figcaption><span class="fig-num"></span> Directional spectrum <i>E</i>(<i>f</i>, θ) of the wind sea, as the simulation draws it:
+    radius is frequency (0 to 3 <i>f<sub>p</sub></i>; dashed rings labelled in period), angle is the direction the waves come
+    <i>from</i> (north up, clockwise), colour is log₁₀ <i>E</i> over three decades. Same functions as
+    <code>InputSpectrum.directionalSpectrum</code>, which the app’s analysis panel compares with the virtual buoy (§19).</figcaption>
+</figure>
+
+<h3 id="s-slopes" data-sec="13">13 Slopes: Cox &amp; Munk</h3>
+<p><b>In short.</b> The roughness of the sea is measured, not modelled: Cox &amp; Munk (1954) photographed the sun’s
+glitter and found Gaussian slopes whose variance grows linearly with the wind. This is the target the renderer is
+calibrated to.</p>
+<p>From aerial photographs of the sun glitter off Hawai‘i, Cox &amp; Munk fitted, for wind speeds of about 1–14 m/s
+(measured 12.5 m above the sea; ±0.004):</p>
+\[ \begin{gathered} \sigma_u^2 = 3.16\times10^{-3}\,U, \qquad \sigma_c^2 = 0.003 + 1.92\times10^{-3}\,U, \\ \sigma^2 = 0.003 + 5.12\times10^{-3}\,U \quad\text{(clean)}, \end{gathered} \tag{13.1} \]
+\[ \sigma^2 = 0.008 + 1.56\times10^{-3}\,U \quad\text{(slick-covered, artificial film)}. \tag{13.2} \]
+<p>The slopes were close to Gaussian, with a small skewness and peakedness that are neglected here. For a spectrum, the
+mean square slope is the integral of the saturation, σ² = ∫<i>k</i>²<i>F</i>(<i>k</i>) d<i>k</i> = ∫<i>B</i> d ln <i>k</i>, so it is
+dominated by the short waves: about 60 % of the Cox &amp; Munk slope at 7 m/s is in waves shorter than 1 m (the share a
+slick can damp, §7). The empirical frequency spectra (JONSWAP, PM, TMA) were fitted to buoy records that do not resolve
+these waves; continued to the capillary range in absolute units, their <i>f</i><sup>−5</sup> tails give only a third to a half of
+the Cox &amp; Munk slope at 15–20 m/s. That is why the default scales the ripple band to (13.1), and why Elfouhaily et al.
+designed <i>B<sub>h</sub></i> to close the gap.</p>
+
+<h3 id="s-breaking" data-sec="14">14 Breaking and wave–wave modulation</h3>
+<p><b>Limiting steepness.</b> A Stokes wave breaks at <i>H</i>/λ ≈ 0.142, <i>ak</i> ≈ 0.44, with a 120° crest. Real breaking
+in a random sea happens at lower local steepness, through wave groups and the modulation by longer waves.</p>
+<p><b>Statistics of the Jacobian.</b> For the linear surface (3.1), the divergence D<sub>xx</sub> + D<sub>zz</sub> =
+−λΣ<i>ak</i> sin θ is Gaussian with variance λ²Σ½<i>a</i>²<i>k</i>² (the mean square slope times λ²), and E[<i>J</i>] = 1. To
+first order, <i>P</i>(<i>J</i> &lt; <i>T</i>) = Φ((<i>T</i> − 1)/σ<sub>J</sub>), which gives the thresholds (6.2). The quadratic term
+D<sub>xx</sub>D<sub>zz</sub> − D<sub>xz</sub>² skews the distribution towards low <i>J</i>, so the Gaussian estimate underestimates the
+breaking fraction; hence the feedback of §6.3.</p>
+<p><b>Breaking crests and energy.</b> Phillips (1985) introduced Λ(<i>c</i>)d<i>c</i>, the length of breaking crests per unit area
+moving at speeds between <i>c</i> and <i>c</i> + d<i>c</i>, ∝ <i>c</i><sup>−6</sup> in the equilibrium range: many small breakers, few large
+ones. A breaking front dissipates energy at a rate ∝ ρ<i>c</i>⁵/<i>g</i> per unit crest length (Duncan 1981). The whitecap coverage
+<i>W</i>(<i>U</i>₁₀) (Monahan &amp; O’Muircheartaigh 1980) is the empirical integral of both, and it distinguishes the active stage-A
+whitecap from the decaying stage-B foam patch (Monahan &amp; Lu 1990), the two stages of §6.2.</p>
+<p><b>Modulation.</b> Short waves on long waves are steeper on the crests (Longuet-Higgins &amp; Stewart 1960, §4.3) and
+break preferentially there, reducing their own amplitude (Phillips &amp; Banner 1974). Both effects are used: the first
+in the ripple strain, the second in the modulation of the small breakers (6.3) and the clamp of the strain at 0.6.</p>
+
+<!-- ============================================================================================ -->
+<h2 class="part-title" id="part-generation">Part III — Generation levels</h2>
+
+<h3 id="s-levels" data-sec="15">15 Three levels of control</h3>
+<p><b>In short.</b> The sea can be set at three levels, each writing only to the level below it: by hand
+(graphics-based), from a physical input (physics-based; today the wind), or from real data at a place on the globe (the
+digital twin). A higher level never bypasses a lower one, so any value it sets can still be overridden by hand, and the
+interface shows when the levels are out of sync.</p>
+
+<figure class="fig" id="fig-levels">
+  <div class="fig-body">
+  <svg class="diagram" viewBox="0 0 760 200" role="img" aria-label="Generation levels">
+    <defs><marker id="arrowhead2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--text-3)"/></marker></defs>
+    <rect class="box data" x="10" y="20" width="170" height="70" rx="6"/><text x="20" y="40" style="font-weight:600">Digital twin</text>
+    <text class="small" x="20" y="57">a point on the globe:</text><text class="small" x="20" y="71">Hm0 (Copernicus Marine)</text><text class="small" x="20" y="85">U₁₀, direction (Open-Meteo)</text>
+    <rect class="box" x="210" y="20" width="170" height="70" rx="6"/><text x="220" y="40" style="font-weight:600">Physics-based</text>
+    <text class="small" x="220" y="57">wind driven: U₁₀, direction,</text><text class="small" x="220" y="71">model, fetch, depth, spreading</text><text class="small" x="220" y="85">(Quick: U₁₀ + Hm0 → fetch)</text>
+    <rect class="box" x="410" y="20" width="170" height="70" rx="6"/><text x="420" y="40" style="font-weight:600">Graphics-based</text>
+    <text class="small" x="420" y="57">every parameter of every</text><text class="small" x="420" y="71">layer, by hand (or a .json)</text>
+    <rect class="box gpu" x="610" y="20" width="140" height="130" rx="6"/><text x="620" y="40" style="font-weight:600">Layers</text>
+    <text class="small" x="620" y="62">FFT sea</text><text class="small" x="620" y="80">discrete waves (swell)</text><text class="small" x="620" y="98">ripples, detail, tail</text>
+    <text class="small" x="620" y="116">whitecaps, small breakers</text><text class="small" x="620" y="134">surface slicks</text>
+    <path class="arrow" style="marker-end:url(#arrowhead2)" d="M180 55 H208"/><path class="arrow" style="marker-end:url(#arrowhead2)" d="M380 55 H408"/><path class="arrow" style="marker-end:url(#arrowhead2)" d="M580 55 H608"/>
+    <rect class="box data" x="10" y="130" width="170" height="60" rx="6" stroke-dasharray="4 3"/><text x="20" y="150">Future drivers</text>
+    <text class="small" x="20" y="167">wave driven, buoy driven,</text><text class="small" x="20" y="181">model driven (not available yet)</text>
+    <path class="arrow" style="marker-end:url(#arrowhead2);stroke-dasharray:4 3" d="M180 160 Q 200 120 220 92"/>
+    <text class="small" x="210" y="130">events: SeaStatePanel_changed,</text><text class="small" x="210" y="144">SurfaceRipplesPanel_changed, FoamPanel_changed</text>
+    <text class="small" x="410" y="110">inSync(): does Graphics-based</text><text class="small" x="410" y="124">still hold what the level above set?</text>
+  </svg>
+  </div>
+  <figcaption><span class="fig-num"></span> Levels of generation. Each arrow is a set of events that the panel of the next
+    level applies; the layers only ever read the graphics-based settings.</figcaption>
+</figure>
+
+<h3 id="s-graphics-based" data-sec="16">16 Graphics-based: every parameter by hand</h3>
+<p>The lowest level exposes the parameters of Part I directly (<i>Generation › Graphics-based</i>), grouped by layer,
+with the input spectrum of what is generated drawn as a polar plot.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Layer</th><th>Parameters</th></tr></thead>
+  <tbody>
+    <tr><td>FFT sea</td><td>method (FFT, Gerstner, none); spectrum (JONSWAP, Elfouhaily); <i>H</i><sub>m0</sub>, <i>T</i><sub>p</sub> or fully developed, γ;
+      Elfouhaily <i>U</i>₁₀ and Ω; depth (TMA); mean direction; spreading model with σ₁, <i>s</i><sub>max</sub> or its wind; choppiness λ;
+      random amplitudes; seed; number of Gerstner components</td></tr>
+    <tr><td>Discrete waves (swell)</td><td>a list of (<i>H</i>, <i>T</i>, direction, phase), importable and exportable as .json</td></tr>
+    <tr><td>Ripples</td><td>wind source (own wind, or the wind of a fully developed sea of the same <i>H</i><sub>m0</sub>); <i>U</i>₁₀ and direction;
+      spectrum (saturation, Elfouhaily, sea); spread mode (wind, auto, custom, sea) and strength; strain; light-wind onset; detail</td></tr>
+    <tr><td>Whitecaps</td><td>mode (shape, wind) with threshold or amount and scale split; lead; persistence; collapse; radius; trail and ripple damping;
+      surge; small breakers (threshold, shape, crest, foam, lace scale, growth, lifetime, variation, spread); spray</td></tr>
+    <tr><td>Surface slicks</td><td>mode (bands, patches, windrows); coverage; spacing; stretch; direction (wind or bearing); wind dependent;
+      damping; cut-off wavelength; seed</td></tr>
+  </tbody>
+</table></div>
+
+<h3 id="s-wind" data-sec="17">17 Input driven: the wind</h3>
+<p><b>In short.</b> The user gives the wind (speed, direction) and the kind of sea (fully developed, fetch-limited,
+shallow, or Elfouhaily’s unified spectrum); the level computes the spectrum, its spreading, the ripples and the breaking
+from it (<code>Assets/Scripts/PhysicsBased.js</code>, <code>WindSea.js</code>).</p>
+
+<h4>17.1 What the wind moves</h4>
+<div class="table-wrap"><table>
+  <caption>What <code>PhysicsBased.targetOf</code> sets in Graphics-based, from <i>U</i>₁₀, its direction and the model</caption>
+  <thead><tr><th>Graphics-based parameter</th><th>Pierson–Moskowitz</th><th>JONSWAP</th><th>TMA</th><th>Elfouhaily</th></tr></thead>
+  <tbody>
+    <tr><td><i>H</i><sub>m0</sub></td><td>0.22 <i>U</i>₁₀²/<i>g</i></td><td colspan="2">growth law (11.3) from fetch (TMA: deep-water value, attenuated when drawn)</td><td>∫<i>S</i> of (11.5)</td></tr>
+    <tr><td><i>T</i><sub>p</sub></td><td>fully developed from <i>H</i><sub>m0</sub></td><td colspan="2">growth law (11.3)</td><td>2π/√(<i>gk<sub>p</sub></i>)</td></tr>
+    <tr><td>γ</td><td>1</td><td colspan="2">3.3 (editable)</td><td>1 (its own peak)</td></tr>
+    <tr><td>depth, Ω</td><td>–</td><td>–</td><td>depth (default 30 m)</td><td>Ω from fetch</td></tr>
+    <tr><td>Mean direction</td><td colspan="4">the wind direction</td></tr>
+    <tr><td>Spreading</td><td colspan="4">chosen model (default Goda &amp; Suzuki, <i>s</i><sub>max</sub> 40); wind-dependent models get <i>U</i>₁₀</td></tr>
+    <tr><td>Ripples</td><td colspan="4">same <i>U</i>₁₀ and direction; spread narrowing with the wind; light-wind onset; spectrum: Cox &amp; Munk-scaled saturation, or the sea’s spectrum (“follow the sea spectrum”)</td></tr>
+    <tr><td>Ripple strain <i>s</i></td><td colspan="4">1 at 5 kn → 10 at 25 kn (<code>strainFor</code>)</td></tr>
+    <tr><td>Breaking threshold</td><td colspan="4">shape mode, <i>J</i> &lt; 0.6 at 5 kn → <i>J</i> &lt; 0.8 at 25 kn (<code>breakingThresholdFor</code>)</td></tr>
+  </tbody>
+</table></div>
+<p>Through the ripples’ wind, the level also moves everything that depends on it: the Cox &amp; Munk budget (roughness and
+glitter), the alignment of the ripples, the slick coverage and alignment, and, in the wind foam mode, the Monahan whitecap
+coverage. It does not change the choppiness, the foam lifetimes, the sun, or the discrete waves; a swell is added by
+hand on top of the wind sea.</p>
+
+<figure class="fig wide" id="fig-growth">
+  <div class="fig-grid two"><div class="fig-body"></div><div class="fig-body"></div></div>
+  <figcaption><span class="fig-num"></span> Wind sea against fetch (JONSWAP growth laws, Pierson–Moskowitz once fully developed),
+    <code>WindSea.jonswap</code>. The knee is the fully developed fetch: 48 km at 5 m/s, 193 km at 10 m/s, 434 km at 15 m/s,
+    771 km at 20 m/s.</figcaption>
+</figure>
+
+<div class="table-wrap"><table>
+  <caption>Example wind seas (computed with the app’s functions)</caption>
+  <thead><tr><th>Model</th><th class="num">U₁₀ (m/s)</th><th class="num">Fetch (km)</th><th class="num">H<sub>m0</sub> (m)</th><th class="num">T<sub>p</sub> (s)</th></tr></thead>
+  <tbody>
+    <tr><td>Pierson–Moskowitz</td><td class="num">5</td><td class="num">–</td><td class="num">0.56</td><td class="num">3.7</td></tr>
+    <tr><td>Pierson–Moskowitz</td><td class="num">10</td><td class="num">–</td><td class="num">2.24</td><td class="num">7.5</td></tr>
+    <tr><td>Pierson–Moskowitz</td><td class="num">15</td><td class="num">–</td><td class="num">5.05</td><td class="num">11.2</td></tr>
+    <tr><td>JONSWAP</td><td class="num">10</td><td class="num">10</td><td class="num">0.51</td><td class="num">2.8</td></tr>
+    <tr><td>JONSWAP</td><td class="num">10</td><td class="num">100</td><td class="num">1.62</td><td class="num">6.0</td></tr>
+    <tr><td>JONSWAP (default of the level)</td><td class="num">8</td><td class="num">100</td><td class="num">1.29</td><td class="num">5.6</td></tr>
+    <tr><td>JONSWAP</td><td class="num">15</td><td class="num">100</td><td class="num">2.42</td><td class="num">6.9</td></tr>
+    <tr><td>Elfouhaily, fully developed</td><td class="num">10</td><td class="num">–</td><td class="num">2.64</td><td class="num">7.6</td></tr>
+  </tbody>
+</table></div>
+
+<figure class="fig" id="fig-ramps">
+  <div class="fig-grid two"><div class="fig-body"></div><div class="fig-body"></div></div>
+  <figcaption><span class="fig-num"></span> The two wind ramps that are artistic rather than physical (§A): the ripple strain and the
+    breaking threshold, linear in knots between 5 and 25 kn. A higher threshold on <i>J</i> means more breaking.</figcaption>
+</figure>
+
+<p><b>Quick.</b> A simplified panel (<i>Generation › Quick</i>) takes the wind and a wave height and finds, by bisection on
+log(fetch) between 1 and 1000 km, the shortest fetch whose wind sea reaches that <i>H</i><sub>m0</sub> (<code>fetchForHm0</code>).
+The slider only spans what the wind can make; with Pierson–Moskowitz the height is fixed by the wind.</p>
+
+<h3 id="s-twin" data-sec="18">18 Digital twin <span class="chip wip">work in progress</span></h3>
+<p><b>In short.</b> Click a point of the ocean on a globe; the twin reads the significant wave height and the wind there,
+now, and drives the wind level so that the simulated wind sea has the measured height.</p>
+
+<h4>18.1 Data</h4>
+<ul>
+  <li><b>Significant wave height</b>: Copernicus Marine global ocean waves analysis and forecast
+    (<code>GLOBAL_ANALYSISFORECAST_WAV_001_027</code>, 1/12°, every 3 h, variable <code>VHM0</code>), through its open WMTS.
+    The map tiles come in a grey colormap of known range and are converted back to metres with the legend’s colormap,
+    then painted with the wave colours of VISOC; the value at the point comes from <code>GetFeatureInfo</code> (exact grid
+    cell, null on land). The field closest in time (3-hourly, UTC) is used.</li>
+  <li><b>Wind at 10 m</b>: Open-Meteo current conditions (15 min), speed and direction, over the sea when the point is on a
+    coast.</li>
+  <li><b>Names of the seas</b>: Natural Earth 1:50m marine polygons. The globe’s land: OpenStreetMap through NASA GIBS.</li>
+</ul>
+
+<h4>18.2 From data to sea</h4>
+<ol>
+  <li>The wind is applied as is (capped at 20 m/s) to the wind level, with its direction.</li>
+  <li>For the fetch-limited models, the fetch is chosen so that the wind sea has the measured <i>H</i><sub>m0</sub>
+    (<code>fetchForHm0</code>, 1–1000 km). Pierson–Moskowitz has no free parameter: the wind alone sets the height.</li>
+  <li>The wind level then sets Graphics-based (§17), and the layers follow.</li>
+  <li>When the measured and simulated heights differ by more than 5 %, the twin says why: a wind that cannot raise the
+    measured sea (the rest is likely swell from distant storms, which is not simulated), a sea calmer than even 1 km of
+    fetch gives (sheltered, or the wind has just picked up), or no wind at all (pure swell).</li>
+</ol>
+
+<h4>18.3 What is missing, and the plan</h4>
+<p>The twin is a single wind sea fitted to one number. Real seas are mixtures. Next steps, roughly by value:</p>
+<ul>
+  <li><b>Swell partitions.</b> The same Copernicus product provides wind-sea and swell partitions (height, period and
+    direction of the wind sea and of the primary and secondary swell) and the peak period and mean direction (to be
+    confirmed against the product catalogue). The swell partitions map directly onto the discrete-wave layer or onto a
+    second narrow-spread spectrum, and <i>T</i><sub>p</sub> could constrain the fetch instead of <i>H</i><sub>m0</sub> alone.</li>
+  <li><b>Wave, buoy and model drivers</b> (already listed, not available): a measured directional spectrum (a buoy’s
+    <i>a</i><sub>1</sub>, <i>b</i><sub>1</sub>, <i>a</i><sub>2</sub>, <i>b</i><sub>2</sub>, the inverse of §19) or a model spectrum drawn directly
+    as <i>E</i>(<i>f</i>, θ), without going through the wind.</li>
+  <li><b>Depth</b> from bathymetry for TMA near coasts; <b>currents</b> (Stokes drift, HF radar) to advect foam and to strain
+    the waves; <b>slicks</b> from convergence fields or sun-glint imagery (§7).</li>
+  <li><b>Time</b>: follow the forecast in time instead of a snapshot.</li>
+</ul>
+
+<!-- ============================================================================================ -->
+<h2 class="part-title" id="part-validation">Part IV — Validation and cost</h2>
+
+<h3 id="s-buoy" data-sec="19">19 Virtual buoy</h3>
+<p>The simulation is checked the way the sea is measured. A virtual directional wave buoy records the heave, north and
+west displacements of the surface particle at rest position (0, 0), with the same superposition rules as the renderer
+(chained Gerstner waves plus the FFT sea and the ripples the buoy can follow, at the rest position). The analysis then
+follows a Datawell Waverider as used by CDIP: Welch cross-spectra between the three displacements, the directional
+Fourier coefficients <i>a</i><sub>1</sub>, <i>b</i><sub>1</sub>, <i>a</i><sub>2</sub>, <i>b</i><sub>2</sub> per frequency, the directional distribution by the
+maximum entropy method (Lygre &amp; Krogstad 1986), and bulk parameters from spectral moments and zero crossings
+(<code>Assets/Scripts/OceanAnalysis/OceanAnalysis.js</code>). The <i>Analysis</i> panel compares the measured directional
+spectrum with the input one (<code>InputSpectrum.js</code>, <a class="figref" href="#fig-polar"></a>). An FFT sea has tens of
+thousands of components; on a grid many share |<b>k</b>| and so ω, so their complex amplitudes are summed once per group
+and advanced by one rotation per sample.</p>
+
+<h3 id="s-quality" data-sec="20">20 Quality presets</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Preset</th><th>Sea</th><th>Ripples</th><th>Grid</th><th>Foam</th><th>Shading</th></tr></thead>
+  <tbody>
+    <tr><td>high (desktop)</td><td>FFT 512², float32, down to 4 m</td><td>FFT 256² + detail loop</td><td>1 M vertices</td><td>whitecaps; ripple foam 1024² / 96 m</td><td>full</td></tr>
+    <tr><td>medium</td><td>FFT 256², half float, down to 8 m</td><td>FFT 256² + detail loop</td><td>500 k</td><td>ripple foam 512² / 64 m</td><td>full</td></tr>
+    <tr><td>low (phones)</td><td>10 Gerstner components</td><td>CPU looping field 128² + detail loop</td><td>300 k, opaque</td><td>none</td><td>simple (options)</td></tr>
+  </tbody>
+</table></div>
+<p>Half-float FFT halves the memory traffic and is supported by more phones; its ~3 significant digits are enough for
+display (the analysis uses the CPU spectrum). Opaque front-face rendering in “low” lets mobile GPUs skip hidden fragments
+(hidden-surface removal works only on opaque geometry). GPU timings measured headless have a floor of about 2.7 ms per
+render-target pass, so passes are compared against a trivial version of themselves rather than in absolute terms; proper
+timings on target hardware are still to be collected for the paper.</p>
+
+<!-- ============================================================================================ -->
+<h2 class="part-title" id="appendix">Appendices</h2>
+
+<h3 id="a-review" data-sec="A">A Review findings</h3>
+<p>Points found while checking this document against the code. None is a bug in what is drawn, but each needs a decision
+or a sentence in the paper.</p>
+<ol>
+  <li><b>Near and far foam coverage differ.</b> The lace (6.4) draws, on average over the uniform detail <i>d</i>, a covered
+    fraction of (<i>F</i> − 0.05)/0.85 for <i>F</i> ≥ 0.1 and much less below (≈ 10⁻⁴ for <i>F</i> = 0.01), while far away the mean
+    <i>F</i> itself is drawn. Near the camera foam is thinner than <i>F</i> for <i>F</i> &lt; 1/3 and thicker above; the comment “the mean coverage is
+    kept” holds only around <i>F</i> ≈ 1/3. The wind-mode feedback measures <i>F</i>, so the coverage matched to Monahan is the far-field one.</li>
+  <li><b>Breaking fraction estimate.</b> The Gaussian estimate (6.2) underestimates breaking (skewed <i>J</i>, Rayleigh amplitudes);
+    the GPU feedback corrects the large whitecaps, but the small breakers are not part of the feedback and their coverage is
+    an analytic estimate that is too low because of the long-wave modulation (6.3).</li>
+  <li><b>Wind ramps of the twin.</b> The ripple strain ×1 → ×10 and the threshold 0.6 → 0.8 between 5 and 25 kn
+    (<a class="figref" href="#fig-ramps"></a>) are chosen for the look (sharper, more broken seas in a gale, closer to Horvath’s
+    renders). In the paper either present them as art direction or justify them, e.g. as standing in for steepening that the
+    linear spectrum does not resolve.</li>
+  <li><b>Strict spectra are smooth.</b> Continued in absolute units, JONSWAP and Pierson–Moskowitz carry 34 % of the Cox &amp;
+    Munk slope at 15 m/s (0.027 vs 0.079), hence the Cox &amp; Munk scaling by default. Worth a figure in the paper.</li>
+  <li><b>Cox &amp; Munk totals.</b> <code>slickDamping</code> reports 0.003 + 0.00508 <i>U</i> (clean) and 0.008 + 0.00162 <i>U</i>
+    (slick), sums of the upwind and crosswind fits; the published fits of the total are 5.12 × 10⁻³ and 1.56 × 10⁻³ (used
+    in this document). Only the comparison in the panel is affected; the budget uses the component fits.</li>
+  <li><b>Slick wind window.</b> Slicks are observed between ~1.1 and 5.6 m/s (Whitney et al. 2021); the default fade runs from
+    4 to 8 m/s. The low end is handled by the light-wind onset (no ripples, so no contrast). Consider ending the fade near
+    6 m/s.</li>
+  <li><b>Slick damping above 8 m/s.</b> With a fixed <code>damping</code> of 0.85, the in-slick slope exceeds Cox &amp; Munk’s slick
+    fit by about 70 % at 14 m/s (<a class="figref" href="#fig-slicks"></a>). Harmless with the default wind-dependent coverage,
+    but a user who forces slicks in strong wind gets them too rough.</li>
+  <li><b>Gravity.</b> <code>WindSea.js</code> and the dimensionless fetch in <code>PhysicsBased.js</code> use 9.81 m/s², the rest
+    9.8 m/s² (0.1 % effect).</li>
+  <li><b>Pierson–Moskowitz conventions.</b> <i>H</i><sub>m0</sub> = 0.22 <i>U</i>₁₀²/<i>g</i> in <code>WindSea.js</code> and
+    0.21 <i>U</i>²/<i>g</i> with ω<sub>p</sub> = 0.877 <i>g</i>/<i>U</i> (both at 19.5 m) in <code>fullyDevelopedPeakPeriod</code>; consistent
+    through <i>U</i>₁₉.₅ ≈ 1.026 <i>U</i>₁₀, but state it once.</li>
+  <li><b>Donelan below 0.56 <i>f<sub>p</sub></i>.</b> β = 1.24 (Young’s suggestion outside the measured range); Horvath extends the
+    first branch downwards instead. Little energy is there.</li>
+  <li><b>Ripple grid dispersion.</b> Deep-water gravity dispersion down to 8.9 cm (about 2 % in ω at the end of the grid);
+    the capillary term is only in the detail band.</li>
+  <li><b>Citations to check before submission.</b> The statement that production game water overlaps FFT tiles with filters
+    needs a reference; the details attributed to Dupuy &amp; Bruneton (2012) should be checked against the paper; the
+    Copernicus partition variables (§18.3) against the product catalogue; the article numbers marked “–” below.</li>
+</ol>
+
+<h3 id="a-defaults" data-sec="B">B Defaults</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Group</th><th>Parameter</th><th>Default</th><th>Code</th></tr></thead>
+  <tbody>
+    <tr><td>Sea</td><td>H<sub>m0</sub>, T<sub>p</sub>, γ, spread</td><td>1 m, fully developed (5.0 s), 3.3, constant σ₁ 30°</td><td><code>DEFAULT_SEA_SETTINGS</code></td></tr>
+    <tr><td></td><td>choppiness, random amplitudes</td><td>1, on</td><td></td></tr>
+    <tr><td></td><td>tile, grid, kept fraction of Nyquist</td><td>max(512 m, 4λ<sub>p</sub>), 512², 0.5</td><td><code>FFT_*</code></td></tr>
+    <tr><td>Ripples</td><td>spectrum, spread mode, strain, light wind</td><td>saturation, wind, 1, Cox &amp; Munk</td><td><code>DEFAULT_RIPPLE_SETTINGS</code></td></tr>
+    <tr><td></td><td>grid, kept fraction, grid share of budget</td><td>256², 0.7, 70 %</td><td><code>RIPPLE_*</code>, <code>EXPLICIT_FRACTION</code></td></tr>
+    <tr><td></td><td>detail grid, loop</td><td>128², 64 frames over 4 s, rotated 37°</td><td><code>DETAIL_*</code></td></tr>
+    <tr><td>Whitecaps</td><td>mode, threshold, lead</td><td>shape, <i>J</i> &lt; 0.6, 0.3 s</td><td><code>DEFAULT_FOAM_SETTINGS</code></td></tr>
+    <tr><td></td><td>collapse, radius, trail damping, surge</td><td>0.6, 0.75 λ, 0.5, 2</td><td></td></tr>
+    <tr><td></td><td>ripple damping by foam</td><td>0.8</td><td></td></tr>
+    <tr><td></td><td>small breakers: shape, crest, foam, lifetime</td><td>0.25, 1, 1, 1.5 s</td><td></td></tr>
+    <tr><td></td><td>foam detail</td><td>512² on 5 m</td><td><code>FOAM_DETAIL_*</code></td></tr>
+    <tr><td>Slicks</td><td>mode, coverage, spacing, stretch</td><td>bands, 8 %, 120 m, 2</td><td><code>DEFAULT_SLICK_SETTINGS</code></td></tr>
+    <tr><td></td><td>damping, cut-off, wind dependent</td><td>0.85 of the variance, 1 m, on</td><td></td></tr>
+    <tr><td>Wind level</td><td>model, U₁₀, fetch, spreading</td><td>JONSWAP, 8 m/s, 100 km, Goda <i>s</i><sub>max</sub> 40</td><td><code>DEFAULT_PHYSICS_STATE</code></td></tr>
+    <tr><td></td><td>drives ripples, strain and foam, light-wind onset</td><td>on, on, on; strict ripples off</td><td></td></tr>
+  </tbody>
+</table></div>
+
+<h3 id="a-refs" data-sec="C">C References</h3>
+<ol class="refs">
+  <li>Alpers, W. &amp; Hühnerfuss, H. (1989). The damping of ocean waves by surface films: a new look at an old problem. <i>J. Geophys. Res.</i> 94(C5), 6251–6265.</li>
+  <li>Apel, J. R., Byrne, H. M., Proni, J. R. &amp; Charnell, R. L. (1975). Observations of oceanic internal and surface waves from the Earth Resources Technology Satellite. <i>J. Geophys. Res.</i> 80, 865–881.</li>
+  <li>Banner, M. L. (1990). Equilibrium spectra of wind waves. <i>J. Phys. Oceanogr.</i> 20, 966–984.</li>
+  <li>Barré-Brisebois, C. &amp; Hill, S. (2012). Blending in detail. <i>Self Shadow</i> (blog). blog.selfshadow.com/publications/blending-in-detail</li>
+  <li>Bouws, E., Günther, H., Rosenthal, W. &amp; Vincent, C. L. (1985). Similarity of the wind wave spectrum in finite depth water: 1. Spectral form. <i>J. Geophys. Res.</i> 90(C1), 975–986.</li>
+  <li>Bruneton, E., Neyret, F. &amp; Holzschuch, N. (2010). Real-time realistic ocean lighting using seamless transitions from geometry to BRDF. <i>Computer Graphics Forum</i> 29(2), 487–496.</li>
+  <li>Copernicus Marine Service. Global Ocean Waves Analysis and Forecast, GLOBAL_ANALYSISFORECAST_WAV_001_027.</li>
+  <li>Cox, C. &amp; Munk, W. (1954a). Measurement of the roughness of the sea surface from photographs of the sun’s glitter. <i>J. Opt. Soc. Am.</i> 44(11), 838–850.</li>
+  <li>Cox, C. &amp; Munk, W. (1954b). Statistics of the sea surface derived from sun glitter. <i>J. Mar. Res.</i> 13(2), 198–227.</li>
+  <li>Donelan, M. A., Hamilton, J. &amp; Hui, W. H. (1985). Directional spectra of wind-generated waves. <i>Phil. Trans. R. Soc. Lond. A</i> 315, 509–562.</li>
+  <li>Duncan, J. H. (1981). An experimental investigation of breaking waves produced by a towed hydrofoil. <i>Proc. R. Soc. Lond. A</i> 377, 331–348.</li>
+  <li>Dupuy, J. &amp; Bruneton, E. (2012). Real-time animation and rendering of ocean whitecaps. <i>SIGGRAPH Asia 2012 Technical Briefs</i>.</li>
+  <li>Elfouhaily, T., Chapron, B., Katsaros, K. &amp; Vandemark, D. (1997). A unified directional spectrum for long and short wind-driven waves. <i>J. Geophys. Res.</i> 102(C7), 15781–15796.</li>
+  <li>Engel, A. et al. (2017). The ocean’s vital skin: toward an integrated understanding of the sea surface microlayer. <i>Front. Mar. Sci.</i> 4, –.</li>
+  <li>Fournier, A. &amp; Reeves, W. T. (1986). A simple model of ocean waves. <i>Computer Graphics (SIGGRAPH ’86)</i> 20(4), 75–84.</li>
+  <li>Gerstner, F. J. (1802). Theorie der Wellen. <i>Abhandlungen der königlichen böhmischen Gesellschaft der Wissenschaften</i>.</li>
+  <li>Goda, Y. (2000). <i>Random Seas and Design of Maritime Structures</i>, 2nd ed. World Scientific.</li>
+  <li>Goda, Y. &amp; Suzuki, Y. (1975). Computation of refraction and diffraction of sea waves with Mitsuyasu’s directional spectrum. <i>Tech. Note Port Harbour Res. Inst.</i> 230 (in Japanese).</li>
+  <li>Gove, J. M., Whitney, J. L. et al. (2019). Prey-size plastics are invading larval fish nurseries. <i>Proc. Natl. Acad. Sci. USA</i> 116(48), 24143–24149.</li>
+  <li>Hasselmann, K. et al. (1973). Measurements of wind-wave growth and swell decay during the Joint North Sea Wave Project (JONSWAP). <i>Dtsch. Hydrogr. Z.</i> A8(12).</li>
+  <li>Hasselmann, D. E., Dunckel, M. &amp; Ewing, J. A. (1980). Directional wave spectra observed during JONSWAP 1973. <i>J. Phys. Oceanogr.</i> 10, 1264–1280.</li>
+  <li>Holthuijsen, L. H. (2007). <i>Waves in Oceanic and Coastal Waters</i>. Cambridge University Press.</li>
+  <li>Horvath, C. J. (2015). Empirical directional wave spectra for computer graphics. <i>Proc. DigiPro ’15</i>, 29–39. doi:10.1145/2791261.2791267.</li>
+  <li>Jähne, B. &amp; Riemer, K. S. (1990). Two-dimensional wave number spectra of small-scale water surface waves. <i>J. Geophys. Res.</i> 95(C7), 11531–11546.</li>
+  <li>Johanson, C. (2004). <i>Real-time water rendering: introducing the projected grid concept</i>. Master’s thesis, Lund University.</li>
+  <li>Kahma, K. K. &amp; Donelan, M. A. (1988). A laboratory study of the minimum wind speed for wind wave generation. <i>J. Fluid Mech.</i> 192, 339–364.</li>
+  <li>Kitaigorodskii, S. A., Krasitskii, V. P. &amp; Zaslavskii, M. M. (1975). On Phillips’ theory of equilibrium range in the spectra of wind-generated gravity waves. <i>J. Phys. Oceanogr.</i> 5, 410–420.</li>
+  <li>Kuik, A. J., van Vledder, G. Ph. &amp; Holthuijsen, L. H. (1988). A method for the routine analysis of pitch-and-roll buoy wave data. <i>J. Phys. Oceanogr.</i> 18, 1020–1034.</li>
+  <li>Langmuir, I. (1938). Surface motion of water induced by wind. <i>Science</i> 87, 119–123.</li>
+  <li>Li, D. (2013). WebGL ocean waves. github.com/dli/waves</li>
+  <li>Longuet-Higgins, M. S., Cartwright, D. E. &amp; Smith, N. D. (1963). Observations of the directional spectrum of sea waves using the motions of a floating buoy. In <i>Ocean Wave Spectra</i>, Prentice-Hall, 111–136.</li>
+  <li>Longuet-Higgins, M. S. &amp; Stewart, R. W. (1960). Changes in the form of short gravity waves on long waves and tidal currents. <i>J. Fluid Mech.</i> 8(4), 565–583.</li>
+  <li>Lygre, A. &amp; Krogstad, H. E. (1986). Maximum entropy estimation of the directional distribution in ocean wave spectra. <i>J. Phys. Oceanogr.</i> 16, 2052–2060.</li>
+  <li>Mitsuyasu, H. et al. (1975). Observations of the directional spectrum of ocean waves using a cloverleaf buoy. <i>J. Phys. Oceanogr.</i> 5, 750–760.</li>
+  <li>Monahan, E. C. &amp; Lu, M. (1990). Acoustically relevant bubble assemblages and their dependence on meteorological parameters. <i>IEEE J. Oceanic Eng.</i> 15(4), 340–349.</li>
+  <li>Monahan, E. C. &amp; O’Muircheartaigh, I. (1980). Optimal power-law description of oceanic whitecap coverage dependence on wind speed. <i>J. Phys. Oceanogr.</i> 10, 2094–2099.</li>
+  <li>Ochi, M. K. (1998). <i>Ocean Waves: The Stochastic Approach</i>. Cambridge University Press.</li>
+  <li>Olano, M. &amp; Baker, D. (2010). LEAN mapping. <i>Proc. I3D ’10</i>, 181–188.</li>
+  <li>Open-Meteo. Weather forecast API. open-meteo.com</li>
+  <li>Perlin, K. (2002). Improving noise. <i>ACM Trans. Graph.</i> 21(3), 681–682.</li>
+  <li>Phillips, O. M. (1958). The equilibrium range in the spectrum of wind-generated waves. <i>J. Fluid Mech.</i> 4, 426–434.</li>
+  <li>Phillips, O. M. (1985). Spectral and statistical properties of the equilibrium range in wind-generated gravity waves. <i>J. Fluid Mech.</i> 156, 505–531.</li>
+  <li>Phillips, O. M. &amp; Banner, M. L. (1974). Wave breaking in the presence of wind drift and swell. <i>J. Fluid Mech.</i> 66, 625–640.</li>
+  <li>Pierson, W. J. &amp; Moskowitz, L. (1964). A proposed spectral form for fully developed wind seas based on the similarity theory of S. A. Kitaigorodskii. <i>J. Geophys. Res.</i> 69(24), 5181–5190.</li>
+  <li>Ross, V., Dion, D. &amp; Potvin, G. (2005). Detailed analytical approach to the Gaussian surface bidirectional reflectance distribution function specular component applied to the sea surface. <i>J. Opt. Soc. Am. A</i> 22(11), 2442–2453.</li>
+  <li>Schlick, C. (1994). An inexpensive BRDF model for physically-based rendering. <i>Computer Graphics Forum</i> 13(3), 233–246.</li>
+  <li>Smith, B. G. (1967). Geometrical shadowing of a random rough surface. <i>IEEE Trans. Antennas Propag.</i> 15(5), 668–671.</li>
+  <li>Stockham, T. G. (1966). High-speed convolution and correlation. <i>Proc. AFIPS Spring Joint Computer Conference</i>, 229–233.</li>
+  <li>Tessendorf, J. (2001). Simulating ocean water. <i>SIGGRAPH Course Notes</i> (updated 2004).</li>
+  <li>Thompson, E. F. &amp; Vincent, C. L. (1983). Prediction of wave height in shallow water. <i>Proc. Coastal Structures ’83</i>, ASCE, 1000–1008.</li>
+  <li>Veron, F. (2015). Ocean spray. <i>Annu. Rev. Fluid Mech.</i> 47, 507–538.</li>
+  <li>Whitney, J. L., Gove, J. M., McManus, M. A. et al. (2021). Surface slicks are pelagic nurseries for diverse ocean fauna. <i>Sci. Rep.</i> 11, 3197. doi:10.1038/s41598-021-81407-0.</li>
+  <li>Worley, S. (1996). A cellular texture basis function. <i>Proc. SIGGRAPH ’96</i>, 291–294.</li>
+  <li>Wu, J. (1982). Wind-stress coefficients over sea surface from breeze to hurricane. <i>J. Geophys. Res.</i> 87(C12), 9704–9706.</li>
+  <li>Young, I. R. (1999). <i>Wind Generated Ocean Waves</i>. Elsevier.</li>
+</ol>
+
+</article>
+</main>
+</div>
+<script type="module" src="figures.js"></script>
+</body>
+</html>
