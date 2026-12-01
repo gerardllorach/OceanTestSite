@@ -61,6 +61,9 @@ export default {
     window.eventBus.on('SurfaceRipplesPanel_changed', (settings) => {
       this.sceneManager.setRippleSettings(settings);
     });
+    window.eventBus.on('SurfaceRipplesPanel_slicksChanged', (settings) => {
+      this.sceneManager.setSlickSettings(settings);
+    });
     // ***** FOAM PANEL *****
     window.eventBus.on('FoamPanel_changed', (settings) => {
       this.sceneManager.setFoamSettings(settings);

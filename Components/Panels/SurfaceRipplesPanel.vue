@@ -152,6 +152,87 @@
       </div>
     </div>
 
+    <!-- SURFACE SLICKS (Assets/Ocean/Slicks.js) -->
+    <div class="container-vertical options">
+      <div class="container-horizontal">
+        <span class="section-title" title="Films of natural surfactants that gather in bands and patches on a calm sea (a few percent of the surface). They damp the short ripples, so the water there is smoother and shows as glassy bands, brighter towards the horizon. In more wind, Langmuir circulation lines them up along the wind (windrows), and stronger wind breaks them up">Surface slicks</span>
+        <label class="checkbox-label"><input type="checkbox" :checked="slickSettings.enabled"
+            @change="changeSlicks({ enabled: $event.target.checked })"> Drawn</label>
+      </div>
+      <template v-if="slickSettings.enabled">
+        <div class="container-horizontal">
+          <span title="Bands: long thin meandering bands (isolines of a noise). Patches: glassy blobs. Windrows: bands stretched along the wind (Langmuir circulation)">Pattern</span>
+          <div class="segmented" role="group" aria-label="Slick pattern">
+            <button v-for="m in slickModes" :key="m.id" class="clickable" :class="{ 'button-active': slickSettings.mode == m.id }"
+              :aria-pressed="slickSettings.mode == m.id" @click="changeSlicks({ mode: m.id })">{{ m.title }}</button>
+          </div>
+        </div>
+        <div class="container-horizontal">
+          <span title="Fraction of the sea surface covered by slicks on a calm sea">Coverage</span>
+          <div class="column">
+            <div><input type="range" min="0" max="30" step="1" :value="Math.round(slickSettings.coverage * 100)"
+                @input="changeSlicks({ coverage: Number($event.target.value) / 100 })"><span>{{ Math.round(slickSettings.coverage * 100) }}%</span></div>
+            <span v-if="slicks && slickSettings.windDependent" class="derived-value">{{ fmt(slicks.coverage * 100, 1) }}% at
+              <wind-speed :value="slicks.damping.windSpeed"></wind-speed></span>
+          </div>
+        </div>
+        <div class="container-horizontal">
+          <span title="Mean distance between bands, across them">Spacing</span>
+          <div><input type="range" min="20" max="500" step="5" :value="slickSettings.spacing"
+              @input="changeSlicks({ spacing: Number($event.target.value) })"><span>{{ slickSettings.spacing }} m</span></div>
+        </div>
+        <div class="container-horizontal">
+          <span title="Elongation of the pattern along the slick direction (1: none). Windrows: x4 more">Stretch</span>
+          <div class="column">
+            <div><input type="range" min="1" max="10" step="0.5" :value="slickSettings.stretch"
+                @input="changeSlicks({ stretch: Number($event.target.value) })"><span>×{{ Number(slickSettings.stretch).toFixed(1) }}</span></div>
+            <span v-if="slicks && Math.abs(slicks.layout.stretch - slickSettings.stretch) > 0.05" class="derived-value">×{{ fmt(slicks.layout.stretch, 1) }} at this wind</span>
+          </div>
+        </div>
+        <div class="container-horizontal" v-if="slickSettings.mode != 'windrows'">
+          <span title="Direction the bands run along: the wind (ripple direction), or your own (e.g. along a front or the crests of internal waves)">Direction</span>
+          <div class="segmented" role="group" aria-label="Slick direction">
+            <button class="clickable" :class="{ 'button-active': slickSettings.directionMode != 'custom' }" :aria-pressed="slickSettings.directionMode != 'custom'"
+              @click="changeSlicks({ directionMode: 'wind' })">Follow wind</button>
+            <button class="clickable" :class="{ 'button-active': slickSettings.directionMode == 'custom' }" :aria-pressed="slickSettings.directionMode == 'custom'"
+              @click="changeSlicks({ directionMode: 'custom' })">Custom</button>
+          </div>
+        </div>
+        <div class="container-horizontal" v-if="slickSettings.mode != 'windrows' && slickSettings.directionMode == 'custom'">
+          <span>Bands along</span>
+          <div class="knob-row">
+            <knob size="50px" :value="slickSettings.direction" @change="v => changeSlicks({ direction: Math.round(v) })"></knob>
+            <span class="knob-value">{{ compass(slickSettings.direction) }}</span>
+          </div>
+        </div>
+        <div class="container-horizontal">
+          <span title="Fewer slicks in stronger wind (full coverage up to 4 m/s, none from 8 m/s), and from 2 to 6 m/s turned along the wind and stretched x4 (Langmuir windrows)">Wind</span>
+          <label class="checkbox-label"><input type="checkbox" :checked="slickSettings.windDependent"
+              @change="changeSlicks({ windDependent: $event.target.checked })"> Fewer and aligned in more wind</label>
+        </div>
+        <div class="container-horizontal">
+          <span title="Fraction of the slope variance of the short waves removed in a slick. 85%: their slopes x0.39 (radar contrast of slicks: 3-10 dB)">Damping</span>
+          <div><input type="range" min="0" max="100" step="5" :value="Math.round(slickSettings.damping * 100)"
+              @input="changeSlicks({ damping: Number($event.target.value) / 100 })"><span>{{ Math.round(slickSettings.damping * 100) }}%</span></div>
+        </div>
+        <div class="container-horizontal">
+          <span title="The waves shorter than this are damped (Marangoni damping is strongest at a few centimetres and weak above ~1 m); the longer ripples and the sea are not">Shorter than</span>
+          <div><input type="range" min="0.1" max="4" step="0.1" :value="slickSettings.wavelength"
+              @input="changeSlicks({ wavelength: Number($event.target.value) })"><span>{{ Number(slickSettings.wavelength).toFixed(1) }} m</span></div>
+        </div>
+        <div class="container-horizontal">
+          <span>Pattern seed</span>
+          <div class="knob-row">
+            <span>{{ slickSettings.seed }}</span>
+            <button class="clickable new-pattern" @click="changeSlicks({ seed: slickSettings.seed + 1 })">New pattern</button>
+          </div>
+        </div>
+        <p v-if="slicks && slicks.damping.slopes" class="derived">Mean square slope: clean {{ fmt(slicks.damping.slopes.clean, 4) }},
+          in a slick <b>{{ fmt(slicks.damping.slopes.inSlick, 4) }}</b>, surface average {{ fmt(slicks.damping.slopes.average, 4) }}.
+          Cox &amp; Munk slick-covered sea at this wind: {{ fmt(slicks.damping.slopes.coxMunkSlick, 4) }}.</p>
+      </template>
+    </div>
+
     <!-- NO SLOPE LEFT FOR THE RIPPLES (see generateRipples: they get Cox-Munk minus the slopes of the waves) -->
     <p v-if="noBudget" class="warning" role="status">
       No ripples: the FFT sea and the swell are already as steep as the sea surface of Cox &amp; Munk for a
@@ -200,7 +281,10 @@ export default {
   mounted() {
     window.eventBus.on('OceanEntity_ripplesChanged', this.onRipplesChanged);
     window.eventBus.on('OceanEntity_qualityChanged', this.onQualityChanged);
+    window.eventBus.on('OceanEntity_slicksChanged', this.onSlicksChanged);
     if (window.sceneManager) {
+      this.slickSettings = window.sceneManager.getSlickSettings();
+      this.slicks = window.sceneManager.getSlicks();
       this.onQualityChanged(window.sceneManager.getQuality());
       this.settings = window.sceneManager.getRippleSettings();
       this.ripples = window.sceneManager.getRipples();
@@ -210,6 +294,7 @@ export default {
   unmounted() {
     window.eventBus.off('OceanEntity_ripplesChanged', this.onRipplesChanged);
     window.eventBus.off('OceanEntity_qualityChanged', this.onQualityChanged);
+    window.eventBus.off('OceanEntity_slicksChanged', this.onSlicksChanged);
   },
   data() {
     return {
@@ -231,7 +316,11 @@ export default {
         { id: 6, title: 'Foam (red foam, green breaking, blue trail damping)' },
         { id: 7, title: 'Jacobian (red: below threshold, green: breaking, blue: collapse)' },
         { id: 8, title: 'Foam by breaking scale (blue small .. red large, green ripples)' },
+        { id: 9, title: 'Surface slicks (red)' },
       ],
+      slickSettings: { enabled: true, mode: 'bands', coverage: 0.08, spacing: 120, stretch: 2, directionMode: 'wind', direction: 0, windDependent: true, damping: 0.85, wavelength: 1, seed: 1 },
+      slicks: null,
+      slickModes: [{ id: 'bands', title: 'Bands' }, { id: 'patches', title: 'Patches' }, { id: 'windrows', title: 'Windrows' }],
     }
   },
   computed: {
@@ -297,6 +386,14 @@ export default {
     change: function (partial) {
       Object.assign(this.settings, partial);
       window.eventBus.emit('SurfaceRipplesPanel_changed', partial);
+    },
+    onSlicksChanged: function (slicks) {
+      this.slicks = slicks;
+      this.slickSettings = { ...slicks.settings };
+    },
+    changeSlicks: function (partial) {
+      Object.assign(this.slickSettings, partial);
+      window.eventBus.emit('SurfaceRipplesPanel_slicksChanged', partial);
     },
     setDebugView: function (view) {
       this.debugView = view;
@@ -450,6 +547,14 @@ select {
   font-size: x-small;
   margin-top: 8px;
 }
+.section-title {
+  font-weight: 600;
+}
+
+.new-pattern {
+  padding: 2px 12px;
+}
+
 .hint-low {
   margin: 0;
   font-size: x-small;

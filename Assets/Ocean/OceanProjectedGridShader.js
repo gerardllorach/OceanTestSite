@@ -347,6 +347,16 @@ export const OceanProjectedGridFragShader = /* glsl */`
   uniform float u_rippleStrain;           // Ripples strained by the long waves. 0: off, 1: Longuet-Higgins & Stewart
   uniform vec2 u_windDirection;           // Direction the wind blows towards, in the xz plane (unit)
 
+  // Surface slicks (Assets/Ocean/Slicks.js): bands and patches where the waves shorter than ~1 m are damped
+  uniform sampler2D u_slicks;             // R: equalised field (slick where R < coverage), G: mask at the coverage, mipmapped
+  uniform bool u_slicksEnabled;
+  uniform float u_slickCoverage;
+  uniform vec4 u_slickAxes;               // (along x, along z, 1 / (stretch tile), 1 / tile): bands along 'along'
+  uniform float u_slickN;                 // Texels of the tile
+  uniform float u_slickDamp;              // Amplitude factor of the short waves in a slick
+  uniform float u_slickLod;               // Mip of the ripple maps where the damped waves are averaged out
+  uniform float u_slickPhi[16];           // Per mip: share of the cascade slope variance finer than it that is damped
+
   // Sun
   uniform vec3 u_sunDirection;            // From the surface towards the sun (unit)
   uniform vec3 u_sunColor;                // Colour and intensity (1, 1, 1 with a high sun)
@@ -594,6 +604,27 @@ ${SMALL_BREAKERS_GLSL}
   }
   #endif
 
+  // SURFACE SLICKS: fraction of the pixel covered by a slick at rest position xz. Near the camera, the field thresholded
+  // at the coverage (sharp edges along its smooth isolines); where its texels are finer than the pixel, the mipmapped
+  // mask (the slick fraction of the pixel area, so distant bands fade instead of aliasing)
+  float slickMask(highp vec2 xz) {
+    if (!u_slicksEnabled || u_slickCoverage <= 0.0) return 0.0;
+    vec2 along = u_slickAxes.xy;
+    highp vec2 uv = vec2(dot(xz, along) * u_slickAxes.z, dot(xz, vec2(-along.y, along.x)) * u_slickAxes.w);
+    vec2 t = texture2D(u_slicks, uv).rg;
+    float texels = max(length(dFdx(uv)), length(dFdy(uv))) * u_slickN;
+    float edge = max(fwidth(t.r), 1.0 / 255.0);
+    float near = 1.0 - smoothstep(u_slickCoverage - edge, u_slickCoverage + edge, t.r);
+    return mix(near, t.g, smoothstep(0.5, 2.0, texels));
+  }
+
+  // Share of the cascade's slope variance finer than mip level lod that the slicks damp (shorter than their wavelength)
+  float slickPhi(float lod) {
+    float l = clamp(lod, 0.0, 14.999);
+    int i = int(l);
+    return mix(u_slickPhi[i], u_slickPhi[i + 1], fract(l));
+  }
+
   // T V T^t for a symmetric tensor v = (xx, zz, xz)
   vec3 transformTensor(mat2 T, vec3 v) {
     mat2 R = T * mat2(v.x, v.z, v.z, v.y) * mat2(T[0][0], T[1][0], T[0][1], T[1][1]);
@@ -634,10 +665,15 @@ ${FOAM_STATE_GLSL}
     bool underwater = cameraPosition.y < v_wavePosition.y;
     vec3 N = normalize(v_Normal);
     vec2 rippleVariance = vec2(0.0);
+    // Slicks: the ripples damped as a whole here (no split by wavelength in this simple shading)
+    float slick = slickMask(v_WorldPosition.xz);
+    float slickD = mix(1.0, u_slickDamp, slick);
     #ifdef RIPPLE_LOOP
     if (u_rippleLoopEnabled) {
       vec2 rippleSlope;
       sampleRippleLoop(v_WorldPosition.xz, rippleSlope, rippleVariance);
+      rippleSlope *= slickD;
+      rippleVariance *= slickD * slickD;
       vec2 slope = -N.xz / max(N.y, 0.05) + rippleSlope;
       N = normalize(vec3(-slope.x, 1.0, -slope.y));
     }
@@ -646,9 +682,9 @@ ${FOAM_STATE_GLSL}
     if (u_detailEnabled) {
       vec2 detailSlope, detailVariance;
       sampleDetailLoop(v_WorldPosition.xz, detailSlope, detailVariance);
-      vec2 slope = -N.xz / max(N.y, 0.05) + detailSlope;
+      vec2 slope = -N.xz / max(N.y, 0.05) + detailSlope * slickD;
       N = normalize(vec3(-slope.x, 1.0, -slope.y));
-      rippleVariance += detailVariance;
+      rippleVariance += detailVariance * (slickD * slickD);
     }
     #endif
     if (underwater) N = -N;
@@ -656,7 +692,7 @@ ${FOAM_STATE_GLSL}
     #ifdef ROUGH_FRESNEL
     // Slope variance finer than the mesh, along the view direction (frame along / across the wind): the tail and the
     // ripples of the loop finer than the pixel
-    vec2 sigmaSq = u_rippleTailSigma2 + rippleVariance + vec2(2e-4);
+    vec2 sigmaSq = u_rippleTailSigma2 * (slickD * slickD) + rippleVariance + vec2(2e-4);
     vec3 wind3 = vec3(u_windDirection.x, 0.0, u_windDirection.y);
     vec3 Tu = normalize(wind3 - N * dot(N, wind3));
     vec3 Tc = cross(N, Tu);
@@ -738,11 +774,29 @@ ${FOAM_STATE_GLSL}
     mat2 rippleT = mat2(1.0);
     if (u_rippleStrain > 0.0)
       rippleT = inverseStretch(u_rippleStrain * gStrain) * inverseStretch(u_rippleStrain * longStrain);
-    vec3 rippleTensor = fromWindFrame(u_rippleTailSigma2, windU); // Tail: strained like the ripples
+    // SURFACE SLICKS (Assets/Ocean/Slicks.js): the waves shorter than the slick wavelength (~1 m) are damped by
+    // u_slickDamp in a slick: the detail ripples and the tail (all centimetric) as a whole; the ripple cascade only
+    // below its mip u_slickLod (its slopes minus their part longer than that), and its variance finer than the pixel
+    // by the share of it that is short (slickPhi)
+    float slick = slickMask(xz);
+    float slickD = mix(1.0, u_slickDamp, slick);
+    vec2 slickUV = xz / u_rippleSize + 0.5 / u_rippleN; // Derivatives outside the branches below
+    float slickPixelLod = log2(max(max(length(dFdx(slickUV)), length(dFdy(slickUV))) * u_rippleN, 1e-6));
+
+    vec3 rippleTensor = fromWindFrame(u_rippleTailSigma2, windU) * (slickD * slickD); // Tail: strained like the ripples
 
     vec4 rippleS = vec4(0.0); float rippleDxz = 0.0;
     if (u_rippleEnabled) {
-      rippleTensor += sampleCascade(u_rippleSlopes, u_rippleExtra, u_rippleSize, u_rippleN, xz, rippleS, rippleDxz);
+      vec3 cascadeVariance = sampleCascade(u_rippleSlopes, u_rippleExtra, u_rippleSize, u_rippleN, xz, rippleS, rippleDxz);
+      if (slick > 0.0) {
+        float lodLong = max(u_slickLod, slickPixelLod);
+        vec4 longS = textureLod(u_rippleSlopes, slickUV, lodLong);
+        float longDxz = textureLod(u_rippleExtra, slickUV, lodLong).x;
+        rippleS = longS + slickD * (rippleS - longS);
+        rippleDxz = longDxz + slickD * (rippleDxz - longDxz);
+        cascadeVariance *= 1.0 - slick * (1.0 - u_slickDamp * u_slickDamp) * slickPhi(slickPixelLod);
+      }
+      rippleTensor += cascadeVariance;
       rippleS.xy = rippleT * rippleS.xy;
       // Their own Jacobian (trochoidal ripples) scales like their slope
       mat2 rJ = rippleT * mat2(rippleS.z, rippleDxz, rippleDxz, rippleS.w);
@@ -757,8 +811,8 @@ ${FOAM_STATE_GLSL}
     if (u_detailEnabled) {
       vec2 detailSlope, detailVariance;
       sampleDetailLoop(xz, detailSlope, detailVariance);
-      cs.xy += (rippleT * detailSlope) * rippleDamp;
-      rippleTensor += fromWindFrame(detailVariance, windU);
+      cs.xy += (rippleT * detailSlope) * (rippleDamp * slickD);
+      rippleTensor += fromWindFrame(detailVariance, windU) * (slickD * slickD);
     }
     #endif
     unresolved += toWindFrame(transformTensor(rippleT, rippleTensor * (rippleDamp * rippleDamp)), windU); // Ripples finer than the pixel + tail
@@ -909,6 +963,9 @@ ${FOAM_STATE_GLSL}
     }
 
     #endif
+
+    // Debug view 9: the slicks in red over the shaded sea
+    if (u_debugView == 9) color = mix(color, vec3(1.0, 0.12, 0.08), 0.75 * slick);
 
     color = hdr(color, 0.99); // From David Li https://github.com/dli/waves/blob/master/simulation.js
 

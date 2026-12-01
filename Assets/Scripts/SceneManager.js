@@ -288,6 +288,17 @@ class SceneManager{
     return this.ocean.getRipples();
   }
 
+  // SURFACE SLICKS (see Assets/Ocean/Slicks.js)
+  setSlickSettings = function(settings){
+    this.ocean.setSlickSettings(settings);
+  }
+  getSlickSettings = function(){
+    return this.ocean.getSlickSettings();
+  }
+  getSlicks = function(){
+    return this.ocean.getSlicks();
+  }
+
   // WHITECAPS (see Assets/Ocean/Foam.js)
   setFoamSettings = function(settings){
     this.ocean.setFoamSettings(settings);
@@ -486,6 +497,10 @@ class SceneManager{
       slopes: r.slopes,
       fftSea: this.ocean.getFFTSea() ? { settings: this.ocean.getFFTSea().settings, L: this.ocean.getFFTSea().L, N: this.ocean.getFFTSea().N } : null,
       sun: { ...this.getSunSettings(), ...this.getSunPosition() },
+      // Surface slicks (Assets/Ocean/Slicks.js): mask settings (seeded, deterministic), the coverage at this wind and
+      // how much they damp the waves shorter than settings.wavelength
+      slicks: (sl => sl ? { settings: sl.settings, coverage: sl.coverage, layout: sl.layout,
+        damping: { d: sl.damping.d, slopes: sl.damping.slopes } } : null)(this.ocean.getSlicks()),
     };
     const link = document.createElement('a');
     link.download = 'surfaceRipples.json';

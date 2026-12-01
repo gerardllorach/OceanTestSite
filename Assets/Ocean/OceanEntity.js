@@ -13,6 +13,7 @@ import { FoamSimulation, DEFAULT_FOAM_SETTINGS, FOAM_DETAIL_N, FOAM_DETAIL_SIZE,
 import { Spray } from '/OceanTestSite/Assets/Ocean/Spray.js';
 import { RippleFoam } from '/OceanTestSite/Assets/Ocean/RippleFoam.js';
 import { RippleLoop, RIPPLE_LOOP_N, RIPPLE_LOOP_FRAMES, RIPPLE_LOOP_PERIOD } from '/OceanTestSite/Assets/Ocean/RippleLoop.js';
+import { DEFAULT_SLICK_SETTINGS, SLICK_N, resolveSlickSettings, slickField, writeSlickTexture, slickCoverage, slickLayout, slickDamping } from '/OceanTestSite/Assets/Ocean/Slicks.js';
 import { QUALITY_PRESETS, SHADING_OPTIONS, initialQuality, loadShadingOptions } from '/OceanTestSite/Assets/Ocean/Quality.js';
 
 class OceanEntity {
@@ -116,6 +117,15 @@ class OceanEntity {
         u_detailSize: {value: 0.2},
         u_detailRotation: {value: new THREE.Vector2(1, 0)},
         u_windDirection: {value: new THREE.Vector2(0, 1)},
+        // Surface slicks (Assets/Ocean/Slicks.js, see updateSlicks)
+        u_slicks: {value: null},
+        u_slicksEnabled: {value: false},
+        u_slickCoverage: {value: 0},
+        u_slickAxes: {value: new THREE.Vector4(1, 0, 1e-3, 1e-3)},
+        u_slickN: {value: SLICK_N},
+        u_slickDamp: {value: 1},
+        u_slickLod: {value: 0},
+        u_slickPhi: {value: new Array(16).fill(1)},
         // Spacing of the grid vertices (mesh units, before the viewport scale): the vertex shader only displaces the
         // geometry with ripples that are at least ~4 vertices long
         u_gridStep: {value: this.gridEntity.gridStep.clone()},
@@ -176,7 +186,7 @@ class OceanEntity {
         u_rippleFoam: {value: null},
         u_rippleFoamWindow: {value: new THREE.Vector3(0, 0, 96)},    // (min x, min z, side) in metres
         // Debug views: 0 final, 1 Fresnel, 2 normal, 3 roughness, 4 ripple slopes, 5 long-wave stretch, 6 foam,
-        // 7 Jacobian of the FFT sea, 8 foam by breaking scale
+        // 7 Jacobian of the FFT sea, 8 foam by breaking scale, 9 surface slicks
         u_debugView: {value: 0},
 
         // Projected grid parameters
@@ -539,9 +549,61 @@ class OceanEntity {
       this.updateRippleLoop();
       this.updateDetailRipples();
     }
+    // The slicks depend on the wind and on the ripples (what they damp)
+    this.updateSlicks();
     if (window.eventBus) window.eventBus.emit('OceanEntity_ripplesChanged', this.ripples);
     // The foam depends on the wind of the ripples and on the FFT sea
     this.updateFoam();
+  }
+
+
+
+  // SURFACE SLICKS (Assets/Ocean/Slicks.js): bands and patches of surfactant film that damp the short ripples. A mask
+  // texture (rebuilt only when the seed changes; re-thresholded when the mode or the coverage change) and uniforms
+  slickSettings = { ...DEFAULT_SLICK_SETTINGS };
+  slicks = null; // {settings, coverage, layout, damping (slickDamping output), field}
+
+  setSlickSettings(partial) {
+    Object.assign(this.slickSettings, partial);
+    this.updateSlicks();
+  }
+
+  getSlickSettings() {
+    return { ...this.slickSettings };
+  }
+
+  getSlicks() {
+    return this.slicks;
+  }
+
+  updateSlicks() {
+    if (!this.ripples) return;
+    const s = resolveSlickSettings(this.slickSettings);
+    const U = this.ripples.windSpeed;
+    const coverage = slickCoverage(s, U);
+    const field = slickField(s.seed);
+    const layout = slickLayout(s, U, this.ripples.windDir, field);
+    const damping = slickDamping(this.ripples, s);
+    this.slicks = { settings: s, coverage, layout, damping, field };
+    if (this.oceanTile) {
+      const u = this.oceanTile.material.uniforms;
+      const on = coverage > 0 && s.damping > 0;
+      // Texture: the far mask depends on the mode and the coverage (the near threshold is a uniform)
+      const key = [s.seed, s.mode == 'patches' ? 'patches' : 'bands', coverage.toFixed(4)].join(':');
+      if (on && key != this.slickTextureKey) {
+        u.u_slicks.value = writeSlickTexture(field, s.mode == 'patches' ? 'patches' : 'bands', coverage, u.u_slicks.value);
+        this.slickTextureKey = key;
+      }
+      u.u_slicksEnabled.value = on;
+      u.u_slickCoverage.value = coverage;
+      // Bands along the bearing `angle` (compass, clockwise from north; north = -z, east = +x)
+      u.u_slickAxes.value.set(Math.sin(layout.angle), -Math.cos(layout.angle), 1 / (layout.stretch * layout.tile), 1 / layout.tile);
+      u.u_slickN.value = field.N;
+      u.u_slickDamp.value = damping.d;
+      u.u_slickLod.value = damping.lodSplit;
+      damping.phi.forEach((v, i) => u.u_slickPhi.value[i] = v);
+    }
+    if (window.eventBus) window.eventBus.emit('OceanEntity_slicksChanged', this.slicks);
   }
 
 
