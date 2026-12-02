@@ -670,10 +670,10 @@ along the view azimuth is approximated as in Bruneton et al. (2010),</p>
 \[ \bar F(\theta_V) \approx 0.02 + 0.98\,\frac{(1-\cos\theta_V)^{\,5\exp(-2.69\,\sigma_V)}}{1 + 22.7\,\sigma_V^{1.5}}, \tag{8.2} \]
 <p>which reduces to Schlick’s approximation (Schlick 1994) for σ<sub>V</sub> = 0 and removes the aliasing of the grazing
 reflection (<a class="figref" href="#fig-fresnel"></a>).</p>
-<p><b>Sky.</b> The skybox is rendered once into a 256 px cube map with mipmaps. Rough water reflects a cone of about
-2σ<sub>V</sub>, read at mip log₂(2σ<sub>V</sub>/0.0061) (0.0061 rad is one texel). Rays reflected downwards (the back of
-a steep crest) would hit another wave; they are mirrored upwards instead of clamped at the horizon. The cube values are
-converted with the inverse of the final tone map, so that a perfect mirror shows exactly the skybox.</p>
+<p><b>Sky.</b> The water reflects the sky cube of §8.4 (HDR radiance, 128–512 px per face with mipmaps). Rough water
+reflects a cone of about 2σ<sub>V</sub>, read at mip log₂(2σ<sub>V</sub>/Δ), Δ = (π/2)/size the angle of a texel. Rays
+reflected downwards (the back of a steep crest) would hit another wave; they are mirrored upwards instead of clamped
+at the horizon.</p>
 <p><b>Sun glitter.</b> The sun is reflected by the facets whose slope ζ sends it into the camera, with probability given
 by the anisotropic Gaussian slope density, Smith shadowing–masking (Smith 1967) and Fresnel at the half vector
 (Ross, Dion &amp; Potvin 2005; Bruneton et al. 2010):</p>
@@ -681,9 +681,14 @@ by the anisotropic Gaussian slope density, Smith shadowing–masking (Smith 1967
    \Lambda(\nu) = \frac{e^{-\nu^2} - \nu\sqrt\pi\,\operatorname{erfc}\nu}{2\nu\sqrt\pi},\qquad \nu = \frac{\cot\theta}{\sqrt2\,\sigma}. \end{gathered} \tag{8.3} \]
 <p>Because σ<sub>u</sub> &gt; σ<sub>c</sub>, the glitter is elongated towards the sun, as in photographs of a wind-blown sea.</p>
 <p><b>Water body and composition.</b> The light scattered up from the water is an empirical deep-blue colour times
-(2 + sun diffuse), with the rippled normal so that the ripples still show where the reflection is weak (looking down).
-The final colour is <i>F̄</i> sky + (1 − <i>F̄</i>) water + sun, then foam over it (§6.6), a tone map
-1 − e<sup>−0.99 <i>c</i></sup> (from David Li’s WebGL waves), and squared-exponential fog.</p>
+(2.0 <i>L</i><sub>amb</sub> + <i>E</i><sub>sun</sub> <b>n</b>·<b>l</b> / (160 × 0.4)), with <i>L</i><sub>amb</sub> the
+mean sky radiance above (last mip of the cube) and <i>E</i><sub>sun</sub> the sun irradiance at the surface, so that a
+day with the sun 45° high gives the water of the earlier fixed sky; the rippled normal keeps the ripples visible where the
+reflection is weak (looking down). The sun terms are multiplied by the transmittance of the clouds towards the sun
+(§8.5). The moon adds its own glitter (8.3) with its irradiance (the moon glade). The final colour is
+<i>F̄</i> sky + (1 − <i>F̄</i>) water + sun + moon, then foam over it (§6.6, Lambertian: <i>L</i><sub>amb</sub> +
+<i>E</i><sub>sun</sub> cos/π), the tone map 1 − e<sup>−<i>c</i></sup> (from David Li’s WebGL waves) on pre-exposed
+values (§8.4), and squared-exponential fog.</p>
 
 <figure class="fig" id="fig-fresnel">
   <div class="fig-body"></div>
@@ -698,10 +703,86 @@ sky gradient, a Phong sun, and the looping ripples; options add back the sky cub
 expose the intermediate quantities: Fresnel, normal, roughness, resolved ripple slopes, long-wave stretch, foam, the
 Jacobian with its thresholds, foam by breaking scale, and the slicks.</p>
 
+<h4>8.4 Sky: place, time and atmosphere</h4>
+<p><b>Where the lights are.</b> The sun, the moon and the five naked-eye planets are computed for a place and a time with
+astronomy-engine (Cross, MIT licence): topocentric apparent positions (precession, nutation, aberration, the parallax of
+the moon) with standard refraction. The default place is the Somorrostro buoy (41.3757° N, 2.2162° E), the default time
+now; a fixed date and a time-lapse (×60 to ×3600) are available, or a manual sun. The 5080 stars of the Bright Star
+Catalogue to magnitude 6 (Hoffleit &amp; Warren 1991) are stored as J2000 unit vectors and placed by one rotation
+<b>R</b><sub>EQJ→HOR</sub>(<i>t</i>, observer), so the whole sky turns at the cost of a 3 × 3 uniform. A star of
+magnitude <i>m</i> has the irradiance <i>E</i> = <i>E</i><sub>☉</sub> 10<sup>−0.4(<i>m</i> + 26.74)</sup>, spread over a
+pixel-sized Gaussian and dimmed by the transmittance of the air; colour from B − V (Ballesteros 2012); slight
+scintillation near the horizon.</p>
+<p><b>The moon.</b> A textured sphere (NASA SVS CGI Moon Kit) lit by the sun direction: the phase is not a parameter but
+the geometry. Lommel–Seeliger reflectance <i>L</i> = <i>K</i> ρ <i>E</i><sub>☉</sub> μ<sub>0</sub>/(μ<sub>0</sub> + μ),
+<i>K</i> = 0.3 so that the full disc has the mean radiance of magnitude −12.7 (≈ 0.0375 <i>E</i><sub>☉</sub>/sr),
+oriented by the celestial pole and the libration, plus earthshine ∝ (1 − <i>f</i>)², <i>f</i> the illuminated fraction.
+The moon light on the sky and the sea uses the magnitude of astronomy-engine.</p>
+<p><b>Atmosphere.</b> Hillaire (2020) with the Earth parameters of Bruneton &amp; Neyret (2008): Rayleigh scattering
+(5.802, 13.558, 33.1) × 10<sup>−3</sup> km<sup>−1</sup>, scale height 8 km; Mie scattering 3.996 × 10<sup>−3</sup>,
+extinction 4.44 × 10<sup>−3</sup> km<sup>−1</sup>, scale height 1.2 km, Cornette–Shanks phase with <i>g</i> = 0.8;
+ozone absorption (0.650, 1.881, 0.085) × 10<sup>−3</sup> km<sup>−1</sup> in a tent between 10 and 40 km. Two lookup
+tables are computed once on the GPU: the transmittance to the top of the atmosphere (256 × 64, Bruneton’s mapping) and
+the multiple scattering Ψ<sub>ms</sub> = <i>L</i><sub>2</sub>/(1 − <i>f</i><sub>ms</sub>) (32 × 32). The radiance seen
+along <b>d</b> is then a 40-step march to the ground or the top,</p>
+\[ L(\mathbf d) = \int_0^{t_{\max}} T(0,t)\sum_{k\in\{\text{sun},\,\text{moon}\}} E_k\Big[T_k(t)\,V_k(t)\big(\sigma_R\,p_R(\nu_k)+\sigma_M\,p_M(\nu_k)\big)+\Psi_{\text{ms}}(r,\mu_k)\,(\sigma_R+\sigma_M)\Big]\mathrm dt + L_{\text{night}}, \tag{8.4} \]
+<p>where <i>V</i><sub><i>k</i></sub> is the planet shadow (twilight) times the shadow of the clouds (crepuscular rays,
+§8.5), and <i>L</i><sub>night</sub> ≈ 22 mag arcsec<sup>−2</sup> of airglow, brighter towards the horizon. It is rendered
+into a half-float cube map, re-rendered only when the sun or the moon moved more than 0.01° or the clouds drifted, one to
+three faces per frame (time slicing) into a back buffer that is swapped when complete. The background is drawn per pixel
+from the cube, with the sun disc (limb darkening 1 − 0.6(1 − μ)) and the moon on top, dimmed by the clouds (the alpha of
+the cube). Below the horizon, beyond the sea mesh (seen from a height), the background is a distant mirror of the sky.</p>
+<p><b>Units and exposure.</b> <i>E</i><sub>☉</sub> = 160 puts a day sky at a radiance of order one (the zenith with the
+sun 45° high has the luminance of the earlier fixed sky). The eye adaptation is partial,</p>
+\[ e = \frac{0.4\cdot 3.27^{\,0.84}}{L_a^{\,0.84}}, \qquad L_a = \tfrac12\big(L_{\text{zenith}} + \bar L_{\text{horizon},10°}\big), \tag{8.5} \]
+<p>with <i>L</i><sub>a</sub> from a CPU single-scattering estimate of the same atmosphere: 0.4 for a day sky (deep blue
+zenith, unsaturated horizon) and a moonless night at about 9 % of white. All the light uniforms of the ocean are
+pre-exposed (multiplied by <i>e</i>) and the cube stores <i>L</i> × <i>e</i> of the moment it was rendered, so the
+values stay of order one from noon to midnight: the low quality runs in mediump. The moon disc gets its own, lower
+exposure so that its seas stay visible at night.</p>
+
+<h4>8.5 Clouds from satellite data</h4>
+<p><b>Region.</b> From the sea surface, a cloud top at height <i>h</i> is visible up to</p>
+\[ d(h) = \sqrt{2R_\oplus h + h^2}, \qquad d(2\ \text{km}) \approx 160\ \text{km},\quad d(13\ \text{km}) \approx 410\ \text{km}, \tag{8.6} \]
+<p>so one WMS request of ±<i>d</i>(13 km) around the observer (about 9.6° × 7.5° at Barcelona, 1024 × 768 px) covers
+every cloud that can be seen. Two layers of EUMETView (EUMETSAT; open to web pages, any time since 2020 through
+<code>TIME</code>): Meteosat <b>Cloud Top Height</b> (NWC SAF, boxes of ~3 × 3 SEVIRI pixels), decoded with its legend
+(320 m to 16 km, linear; transparent where there is no cloud), and the MTG FCI <b>10.5 µm brightness temperature</b>
+(1 km, every 10 min, from 23 September 2024), decoded with its grey legend (−80 to +30 °C). From the IR, an effective
+emissivity</p>
+\[ \varepsilon = \frac{T_{\text{clear}} - T_{\text{IR}}}{T_{\text{clear}} - T_{\text{top}}},\qquad T_{\text{top}} = T_{\text{clear}} - 6.5\ \text{K km}^{-1}\, h_{\text{top}}, \tag{8.7} \]
+<p>with <i>T</i><sub>clear</sub> the 90th percentile of the cloud-free pixels (the sea): thin cirrus ε ≈ 0.2, thick
+clouds ≈ 1. The cover is the CTH mask (smoothed over ~7 km, as its boxes would show as walls from below) with the 1 km
+edges of the IR, trusted only within ~8 km of a CTH cloud (in winter the land is colder than the sea). The heights are
+spread into the margins and smoothed, and stored as half floats (8-bit heights showed 63 m terraces). Future times
+use the model forecast (Open-Meteo low/mid/high cover on a 9 × 9 grid), which is also the fallback.</p>
+<p><b>Geometry.</b> Clouds live on spheres around the Earth’s centre. A point <b>p</b> of a ray is mapped to the data by
+its great-circle distance δ and bearing θ from the observer, sin φ = sin φ<sub>0</sub> cos δ + cos φ<sub>0</sub> sin δ
+cos θ, and is moved upwind by the drift (wind at 850 hPa × the age of the data). The base is not observed; it is set
+from the top and ε (heuristics): 0.35–1.1 km thick below 2.5 km tops, 0.8–2 km at mid levels, 0.3–1.5 km for thin high
+clouds, and a base near 1 km for opaque high tops (deep convection). Inside the slab the density is the cover applied to
+a tileable 3D Perlin–Worley noise (64³, generated on the GPU, 30 km tile; Schneider 2015), its values stretched from the
+measured 5–95 % range (0.62–0.80) to 0–1 so that a cover <i>c</i> means that fraction of sky, eroded by a 6 km detail
+noise near the observer and replaced by its mean far away (no aliasing), times a vertical profile (flat base, rounded
+top), times ε.</p>
+<p><b>Light.</b> The ray march adapts its step: big steps towards the slab (at most 0.3 km of height each, so that no slab
+is stepped over), about two texels of the cube inside it (40 m near, coarser far), 112–192 iterations at most. Each
+sample is lit by the sun at its height (colour from the transmittance table: sunset tints on the undersides) through
+the optical depth τ towards it (four samples), with multiple scattering by octaves (Wrenninge 2013; Hillaire 2016),</p>
+\[ S(\nu,\tau) = \sum_{i=0}^{2} a^i\, e^{-b^i\tau}\, \big[0.7\,p_{HG}(\nu, 0.8\,c^i) + 0.3\,p_{HG}(\nu,-0.25\,c^i)\big],\qquad a = c = 0.5,\ b = 0.4, \tag{8.8} \]
+<p>whose forward lobe draws the silver lining around the sun, the powder darkening of the edges seen away from the sun,
+the sky light from above (less at the base), and the moon in the same way. The air in front of the cloud is added over
+it (aerial perspective). The same clouds shadow the air of (8.4) towards the sun (crepuscular rays) and the sea: a
+256² map of the sun transmittance over ±4 km is marched at each refresh and dims the sun glitter, the diffuse sun and
+the sunlit foam (medium and high quality). The low quality draws one layer at the middle of the slab.</p>
+
 <div class="callout review">
   <span class="callout-title">Not modelled yet</span>
   <p>Subsurface scattering (the turquoise of thin, sunlit crests), refraction of the sea floor, shadows of the waves on
-  themselves beyond Smith masking, and the reflection of objects. The water colour is a constant tuned by eye.</p>
+  themselves beyond Smith masking, and the reflection of objects. The water colour is a constant tuned by eye. Clouds:
+  the base and the vertical profile are heuristics (the satellite sees the top only); the clouds only drift between
+  satellite images (no growth or decay); the CTH product sometimes has straight edges of its own; the noise shapes are
+  statistical, not the observed ones below 1 km.</p>
 </div>
 
 <!-- ============================================================================================ -->
@@ -1156,16 +1237,21 @@ or a sentence in the paper.</p>
 <ol class="refs">
   <li>Alpers, W. &amp; Hühnerfuss, H. (1989). The damping of ocean waves by surface films: a new look at an old problem. <i>J. Geophys. Res.</i> 94(C5), 6251–6265.</li>
   <li>Apel, J. R., Byrne, H. M., Proni, J. R. &amp; Charnell, R. L. (1975). Observations of oceanic internal and surface waves from the Earth Resources Technology Satellite. <i>J. Geophys. Res.</i> 80, 865–881.</li>
+  <li>Ballesteros, F. J. (2012). New insights into black bodies. <i>Europhysics Letters</i> 97, 34008.</li>
   <li>Banner, M. L. (1990). Equilibrium spectra of wind waves. <i>J. Phys. Oceanogr.</i> 20, 966–984.</li>
   <li>Barré-Brisebois, C. &amp; Hill, S. (2012). Blending in detail. <i>Self Shadow</i> (blog). blog.selfshadow.com/publications/blending-in-detail</li>
   <li>Bouws, E., Günther, H., Rosenthal, W. &amp; Vincent, C. L. (1985). Similarity of the wind wave spectrum in finite depth water: 1. Spectral form. <i>J. Geophys. Res.</i> 90(C1), 975–986.</li>
+  <li>Bruneton, E. &amp; Neyret, F. (2008). Precomputed atmospheric scattering. <i>Computer Graphics Forum</i> 27(4), 1079–1086.</li>
   <li>Bruneton, E., Neyret, F. &amp; Holzschuch, N. (2010). Real-time realistic ocean lighting using seamless transitions from geometry to BRDF. <i>Computer Graphics Forum</i> 29(2), 487–496.</li>
   <li>Copernicus Marine Service. Global Ocean Waves Analysis and Forecast, GLOBAL_ANALYSISFORECAST_WAV_001_027.</li>
   <li>Cox, C. &amp; Munk, W. (1954a). Measurement of the roughness of the sea surface from photographs of the sun’s glitter. <i>J. Opt. Soc. Am.</i> 44(11), 838–850.</li>
   <li>Cox, C. &amp; Munk, W. (1954b). Statistics of the sea surface derived from sun glitter. <i>J. Mar. Res.</i> 13(2), 198–227.</li>
+  <li>Cornette, W. M. &amp; Shanks, J. G. (1992). Physically reasonable analytic expression for the single-scattering phase function. <i>Applied Optics</i> 31(16), 3152–3160.</li>
+  <li>Cross, D. Astronomy Engine (v2.1.19), github.com/cosinekitty/astronomy (MIT).</li>
   <li>Donelan, M. A., Hamilton, J. &amp; Hui, W. H. (1985). Directional spectra of wind-generated waves. <i>Phil. Trans. R. Soc. Lond. A</i> 315, 509–562.</li>
   <li>Duncan, J. H. (1981). An experimental investigation of breaking waves produced by a towed hydrofoil. <i>Proc. R. Soc. Lond. A</i> 377, 331–348.</li>
   <li>Dupuy, J. &amp; Bruneton, E. (2012). Real-time animation and rendering of ocean whitecaps. <i>SIGGRAPH Asia 2012 Technical Briefs</i>.</li>
+  <li>EUMETSAT. EUMETView WMS: Meteosat Cloud Top Height (msg_fes:cth) and MTG FCI 10.5 µm (mtg_fd:ir105_hrfi). view.eumetsat.int</li>
   <li>Elfouhaily, T., Chapron, B., Katsaros, K. &amp; Vandemark, D. (1997). A unified directional spectrum for long and short wind-driven waves. <i>J. Geophys. Res.</i> 102(C7), 15781–15796.</li>
   <li>Engel, A. et al. (2017). The ocean’s vital skin: toward an integrated understanding of the sea surface microlayer. <i>Front. Mar. Sci.</i> 4, –.</li>
   <li>Fournier, A. &amp; Reeves, W. T. (1986). A simple model of ocean waves. <i>Computer Graphics (SIGGRAPH ’86)</i> 20(4), 75–84.</li>
@@ -1175,6 +1261,9 @@ or a sentence in the paper.</p>
   <li>Gove, J. M., Whitney, J. L. et al. (2019). Prey-size plastics are invading larval fish nurseries. <i>Proc. Natl. Acad. Sci. USA</i> 116(48), 24143–24149.</li>
   <li>Hasselmann, K. et al. (1973). Measurements of wind-wave growth and swell decay during the Joint North Sea Wave Project (JONSWAP). <i>Dtsch. Hydrogr. Z.</i> A8(12).</li>
   <li>Hasselmann, D. E., Dunckel, M. &amp; Ewing, J. A. (1980). Directional wave spectra observed during JONSWAP 1973. <i>J. Phys. Oceanogr.</i> 10, 1264–1280.</li>
+  <li>Hillaire, S. (2016). Physically based sky, atmosphere and cloud rendering in Frostbite. <i>SIGGRAPH Course: Physically Based Shading in Theory and Practice</i>.</li>
+  <li>Hillaire, S. (2020). A scalable and production ready sky and atmosphere rendering technique. <i>Computer Graphics Forum</i> 39(4), 13–22.</li>
+  <li>Hoffleit, D. &amp; Warren, W. H. (1991). <i>The Bright Star Catalogue</i>, 5th revised ed. Yale University Observatory (public domain).</li>
   <li>Holthuijsen, L. H. (2007). <i>Waves in Oceanic and Coastal Waters</i>. Cambridge University Press.</li>
   <li>Horvath, C. J. (2015). Empirical directional wave spectra for computer graphics. <i>Proc. DigiPro ’15</i>, 29–39. doi:10.1145/2791261.2791267.</li>
   <li>Jähne, B. &amp; Riemer, K. S. (1990). Two-dimensional wave number spectra of small-scale water surface waves. <i>J. Geophys. Res.</i> 95(C7), 11531–11546.</li>
@@ -1198,7 +1287,9 @@ or a sentence in the paper.</p>
   <li>Phillips, O. M. (1985). Spectral and statistical properties of the equilibrium range in wind-generated gravity waves. <i>J. Fluid Mech.</i> 156, 505–531.</li>
   <li>Phillips, O. M. &amp; Banner, M. L. (1974). Wave breaking in the presence of wind drift and swell. <i>J. Fluid Mech.</i> 66, 625–640.</li>
   <li>Pierson, W. J. &amp; Moskowitz, L. (1964). A proposed spectral form for fully developed wind seas based on the similarity theory of S. A. Kitaigorodskii. <i>J. Geophys. Res.</i> 69(24), 5181–5190.</li>
+  <li>NASA Scientific Visualization Studio. CGI Moon Kit (LRO LROC colour mosaic), svs.gsfc.nasa.gov/4720.</li>
   <li>Ross, V., Dion, D. &amp; Potvin, G. (2005). Detailed analytical approach to the Gaussian surface bidirectional reflectance distribution function specular component applied to the sea surface. <i>J. Opt. Soc. Am. A</i> 22(11), 2442–2453.</li>
+  <li>Schneider, A. (2015). The real-time volumetric cloudscapes of Horizon: Zero Dawn. <i>SIGGRAPH Course: Advances in Real-Time Rendering</i>.</li>
   <li>Schlick, C. (1994). An inexpensive BRDF model for physically-based rendering. <i>Computer Graphics Forum</i> 13(3), 233–246.</li>
   <li>Smith, B. G. (1967). Geometrical shadowing of a random rough surface. <i>IEEE Trans. Antennas Propag.</i> 15(5), 668–671.</li>
   <li>Stockham, T. G. (1966). High-speed convolution and correlation. <i>Proc. AFIPS Spring Joint Computer Conference</i>, 229–233.</li>
@@ -1206,6 +1297,7 @@ or a sentence in the paper.</p>
   <li>Thompson, E. F. &amp; Vincent, C. L. (1983). Prediction of wave height in shallow water. <i>Proc. Coastal Structures ’83</i>, ASCE, 1000–1008.</li>
   <li>Veron, F. (2015). Ocean spray. <i>Annu. Rev. Fluid Mech.</i> 47, 507–538.</li>
   <li>Whitney, J. L., Gove, J. M., McManus, M. A. et al. (2021). Surface slicks are pelagic nurseries for diverse ocean fauna. <i>Sci. Rep.</i> 11, 3197. doi:10.1038/s41598-021-81407-0.</li>
+  <li>Wrenninge, M., Kulla, C. &amp; Lundqvist, V. (2013). Oz: the great and volumetric. <i>SIGGRAPH Talks</i>.</li>
   <li>Worley, S. (1996). A cellular texture basis function. <i>Proc. SIGGRAPH ’96</i>, 291–294.</li>
   <li>Wu, J. (1982). Wind-stress coefficients over sea surface from breeze to hurricane. <i>J. Geophys. Res.</i> 87(C12), 9704–9706.</li>
   <li>Young, I. R. (1999). <i>Wind Generated Ocean Waves</i>. Elsevier.</li>

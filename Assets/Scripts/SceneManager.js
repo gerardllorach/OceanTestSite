@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import Stats from '/OceanTestSite/lib/three.js/examples/jsm/libs/stats.module.js';
 import { OrbitControls } from '/OceanTestSite/lib/three.js/examples/jsm/controls/OrbitControls.js';
 
-import { SkyboxEntity } from '/OceanTestSite/Assets/Skybox/SkyboxEntity.js';
+import { SkyEntity } from '/OceanTestSite/Assets/Sky/SkyEntity.js';
+import { SUN_E } from '/OceanTestSite/Assets/Sky/Atmosphere.js';
 
 import * as FogShader from '/OceanTestSite/Assets/Terrain/FogShader.js'
 import { OceanEntity } from '/OceanTestSite/Assets/Ocean/OceanEntity.js';
@@ -76,7 +77,7 @@ class SceneManager{
     // SCENE
     const scene = new THREE.Scene();
     this.scene = scene;
-    scene.background = new THREE.Color(0x47A0B9);
+    scene.background = null; // The sky (SkyEntity) draws the background
     this.scene.camera = this.camera;
 
     // Fog
@@ -104,8 +105,17 @@ class SceneManager{
     // Ocean (the FFT sea is computed with the renderer)
     this.ocean = new OceanEntity(scene);
     this.ocean.setRenderer(renderer);
-    // Skybox. Once loaded, the water reflects it
-    this.skybox = new SkyboxEntity(scene, (root) => this.ocean.captureSky(this.renderer, root));
+    // Sky: atmosphere, sun, moon and stars for a place and a time (Assets/Sky). The water reflects its cube map and is
+    // lit by it
+    this.sky = new SkyEntity(scene, renderer, {
+      quality: this.ocean.getQuality().name,
+      cubeSize: Quality.QUALITY_PRESETS[this.ocean.getQuality().name].skyCubeSize,
+      onCloudStatus: (status) => window.eventBus && window.eventBus.emit('SceneManager_cloudStatus', status),
+      onCloudShadow: (texture, windowKm) => this.ocean.setCloudShadow(texture, windowKm),
+      onSkyCube: (texture, texelAngle, size) => this.ocean.setSkyCube(texture, texelAngle, size),
+      onLight: (light) => this.applySkyLight(light),
+      onStateChanged: (state) => this.emitSkyChanged(state),
+    });
 
 
 
@@ -141,12 +151,13 @@ class SceneManager{
 
 
     // Light intensities are physical since three.js r155 (the legacy mode scaled them by PI): times PI keeps the old look
-    { // LIGHT
+    { // LIGHT (sky): its colours follow the sky (applySkyLight)
       const skyColor = 0xB1E1FF;  // light blue
       const groundColor = 0x2090b9;  // blue
       const intensity = 0.6 * Math.PI;
       const light = new THREE.HemisphereLight(skyColor, groundColor, intensity);
       scene.add(light);
+      this.hemiLight = light;
     }
 
     { // LIGHT (sun): its direction is set by setSun()
@@ -159,7 +170,7 @@ class SceneManager{
       scene.add(light.target);
       this.sunLight = light;
     }
-    this.setSun(this.sunSettings);
+    this.sky.publishLight();
 
 
     // RECORDER
@@ -169,9 +180,63 @@ class SceneManager{
 
 
 
-  // SUN
+  // SKY (Assets/Sky/SkyEntity.js)
+  // Settings: {mode: 'real' | 'manual', lat, lon, locationName, live (follow the clock), speed (time-lapse), date}
+  setSkySettings = function(partial){
+    this.sky.setSettings(partial);
+  }
+  getSkySettings = function(){
+    return this.sky.getSettings();
+  }
+  // Positions of the sun, moon, planets... (SkyState.compute)
+  getSkyState = function(){
+    return this.sky.getState();
+  }
+  // Clouds: {source: 'satellite' | 'model' | 'manual' | 'off', manual: {cover, top (km), eps}}
+  setCloudSettings = function(partial){
+    this.sky.setCloudSettings(partial);
+  }
+  getCloudSettings = function(){
+    return this.sky.getCloudSettings();
+  }
+  getCloudStatus = function(){
+    return this.sky.getCloudStatus();
+  }
+
+  // Light of the sky (pre-exposed) to the water and to the lights of the other objects
+  applySkyLight = function(light){
+    this.sunDirection.fromArray(light.sunDirection);
+    this.sunColor.setRGB(...light.sunColor);
+    this.ocean.setSun(this.sunDirection, this.sunColor);
+    this.ocean.setSky(light);
+    // Lights of the rest of the scene (standard materials, tone mapped by three.js): the sun relative to a day sun,
+    // the sky relative to a day sky
+    if (this.sunLight) {
+      this.sunLight.position.copy(this.sunDirection).multiplyScalar(10);
+      const k = 1 / SUN_E;
+      this.sunLight.color.setRGB(...light.sunColor.map(c => Math.min(2, c * k)));
+      this.sunLight.intensity = this.sunDirection.y > 0 ? 0.8 * Math.PI : 0;
+    }
+    if (this.hemiLight) {
+      const sky = light.skyZenith.map((z, c) => Math.min(1.5, (0.5 * z + 0.5 * light.skyHorizon[c]) / 6));
+      this.hemiLight.color.setRGB(...sky);
+      this.hemiLight.groundColor.setRGB(sky[0] * 0.1, sky[1] * 0.4, sky[2] * 0.6);
+    }
+  }
+
+  // Listeners: EnvironmentPanel. At most ~5 times a second (a time-lapse changes the sky every frame)
+  emitSkyChanged = function(state){
+    if (!this.sky) return; // First computation, inside the constructor of the sky
+    const now = performance.now();
+    if (this.lastSkyEmit && now - this.lastSkyEmit < 200) return;
+    this.lastSkyEmit = now;
+    if (window.eventBus) window.eventBus.emit('SceneManager_skyChanged', { settings: this.getSkySettings(), state });
+  }
+
+  // SUN (manual mode)
   // The sun moves on a vertical semicircle (Environment > Sky & light): arcAngle 0 = horizon at bearing `azimuth`,
   // 90 = zenith, 180 = horizon at the opposite bearing. Bearings in degrees clockwise from north (north = -z, east = +x).
+  // Only used in the manual mode of the sky: in the real mode the sun is where it is at the time of the sky
   sunSettings = { arcAngle: 90, azimuth: 90 };
   sunDirection = new THREE.Vector3(0, 1, 0);
   sunColor = new THREE.Color(1, 1, 1);
@@ -181,22 +246,8 @@ class SceneManager{
     const a = this.sunSettings.arcAngle * Math.PI / 180;
     const phi = this.sunSettings.azimuth * Math.PI / 180;
     // Horizontal direction of the bearing phi, times cos(a), plus the vertical, times sin(a)
-    this.sunDirection.set(Math.cos(a) * Math.sin(phi), Math.sin(a), -Math.cos(a) * Math.cos(phi)).normalize();
-    // A low sun is dimmer and warmer (longer path through the atmosphere)
-    const y = this.sunDirection.y;
-    const warm = THREE.MathUtils.smoothstep(y, 0.0, 0.35);
-    const intensity = THREE.MathUtils.lerp(0.45, 1.0, THREE.MathUtils.smoothstep(y, 0.0, 0.5));
-    this.sunColor.setRGB(
-      intensity,
-      THREE.MathUtils.lerp(0.62, 0.97, warm) * intensity,
-      THREE.MathUtils.lerp(0.38, 0.92, warm) * intensity);
-    // Ocean shader and directional light (lights the other objects of the scene)
-    this.ocean.setSun(this.sunDirection, this.sunColor);
-    if (this.sunLight) {
-      this.sunLight.position.copy(this.sunDirection).multiplyScalar(10);
-      this.sunLight.color.copy(this.sunColor);
-      this.sunLight.intensity = 0.8 * Math.PI;
-    }
+    const direction = new THREE.Vector3(Math.cos(a) * Math.sin(phi), Math.sin(a), -Math.cos(a) * Math.cos(phi)).normalize();
+    this.sky.setManualSun(direction);
     // Listeners: EnvironmentPanel (keeps its controls in sync when the sun is moved from elsewhere)
     if (window.eventBus) window.eventBus.emit('SceneManager_sunChanged', this.getSunSettings());
   }
@@ -261,6 +312,7 @@ class SceneManager{
   // RENDERING QUALITY: 'low', 'medium' or 'high' (see Assets/Ocean/Quality.js), remembered in this browser
   setQuality = function(name){
     this.ocean.setQuality(name);
+    if (Quality.QUALITY_PRESETS[name]) this.sky.setQuality(name, Quality.QUALITY_PRESETS[name].skyCubeSize);
     Quality.saveQuality(name);
   }
   getQuality = function(){
@@ -360,6 +412,9 @@ class SceneManager{
       const duration = inDuration || 1;
       // Set default width and height
       this.recorder.renderer.setSize(this.recorder.imgWidth, this.recorder.imgHeight);
+      // The sky does not move during the recording (and its cube is complete)
+      this.sky.frozen = true;
+      this.sky.flush();
 
       // Create JSZip
       let zip = new JSZip();
@@ -397,6 +452,7 @@ class SceneManager{
       // Export json
       this.exportOceanParamsJSON();
 
+      this.sky.frozen = false;
       this.isRecording = false;
       this.startRender();
     }
@@ -424,6 +480,9 @@ class SceneManager{
     let currentPercent = 0;
     // Reset timer in ocean entity
     this.ocean.prevTime = 0;
+    // The sky does not move during the recording
+    this.sky.frozen = true;
+    this.sky.flush();
     // Create JSZip
     let zip = new JSZip();
     // Iterate frames
@@ -463,6 +522,7 @@ class SceneManager{
     // Restore ruler
     this.ruler.obj.visible = true;
     // Start rendering again
+    this.sky.frozen = false;
     this.isRecording = false;
     this.startRender();
   }
@@ -497,6 +557,10 @@ class SceneManager{
       slopes: r.slopes,
       fftSea: this.ocean.getFFTSea() ? { settings: this.ocean.getFFTSea().settings, L: this.ocean.getFFTSea().L, N: this.ocean.getFFTSea().N } : null,
       sun: { ...this.getSunSettings(), ...this.getSunPosition() },
+      // Sky (Assets/Sky): place and time, so that the sun, the moon and the stars can be reproduced
+      sky: (st => st ? { mode: this.sky.settings.mode, lat: st.lat, lon: st.lon, date: st.date.toISOString(),
+        exposure: st.exposure, moon: { elevation: st.moon.elevation, azimuth: st.moon.azimuth, phase: st.moon.phase,
+          fraction: st.moon.fraction } } : null)(this.getSkyState()),
       // Surface slicks (Assets/Ocean/Slicks.js): mask settings (seeded, deterministic), the coverage at this wind and
       // how much they damp the waves shorter than settings.wavelength
       slicks: (sl => sl ? { settings: sl.settings, coverage: sl.coverage, layout: sl.layout,
@@ -644,6 +708,9 @@ class SceneManager{
     this.prevTime = time;
     this.stats.update();
 
+
+    // Sky (time, sun and moon, the sky cube a few faces per frame)
+    if (this.sky) this.sky.update(dt, this.selectedCamera);
 
     // Ocean updates
     if (this.ocean && this.camera.position.y > -4) { // Limiting the updates by camera position does not improve performance in my PC 

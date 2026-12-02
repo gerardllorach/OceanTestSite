@@ -82,6 +82,16 @@ export default {
     window.eventBus.on('EnvironmentPanel_sunChanged', (sun) => {
       this.sceneManager.setSun(sun);
     });
+    window.eventBus.on('EnvironmentPanel_skyChanged', (settings) => {
+      this.sceneManager.setSkySettings(settings);
+    });
+    window.eventBus.on('EnvironmentPanel_cloudsChanged', (settings) => {
+      this.sceneManager.setCloudSettings(settings);
+    });
+    // A place picked on the globe of the digital twin: the sky of that place
+    window.eventBus.on('DigitalTwinPanel_locationPicked', ({ lat, lon, name }) => {
+      this.sceneManager.setSkySettings({ lat, lon, locationName: name || '' });
+    });
     // ***** RECORD STEREO PANEL *****
     window.eventBus.on('RenderStereoPanel_renderFramesClicked', (el) => {
       this.sceneManager.record(el.duration, el.fps, el.grayscale);
