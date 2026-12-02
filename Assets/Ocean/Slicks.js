@@ -30,8 +30,9 @@ export const SLICK_N = 512;          // Texels of the tile
 export const SLICK_CELLS = 8;        // Noise cells per tile (first fBm octave)
 export const SLICK_MODES = ['bands', 'patches', 'windrows'];
 export const WINDROW_STRETCH = 4;    // Windrows: extra stretch along the wind
-export const SLICK_FADE_WIND = [4, 8];     // m/s: Auto, coverage from full to none (the wind breaks the films up)
-export const SLICK_ALIGN_WIND = [2, 6];    // m/s: Auto, from the chosen direction and stretch to along the wind, x4
+export const SLICK_FADE_WIND = [4, 6];     // m/s: Auto, coverage from full to none (the wind breaks the films up; seen up
+                                           // to ~5.6 m/s, Whitney et al. 2021: 10% of the coverage left there)
+export const SLICK_ALIGN_WIND = [2, 5];    // m/s: Auto, from the chosen direction and stretch to along the wind, x4
 
 export const DEFAULT_SLICK_SETTINGS = {
   enabled: true,

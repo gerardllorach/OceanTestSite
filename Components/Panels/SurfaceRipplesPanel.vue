@@ -206,7 +206,7 @@
           </div>
         </div>
         <div class="container-horizontal">
-          <span title="Fewer slicks in stronger wind (full coverage up to 4 m/s, none from 8 m/s), and from 2 to 6 m/s turned along the wind and stretched x4 (Langmuir windrows)">Wind</span>
+          <span title="Fewer slicks in stronger wind (full coverage up to 4 m/s, none from 6 m/s), and from 2 to 5 m/s turned along the wind and stretched x4 (Langmuir windrows)">Wind</span>
           <label class="checkbox-label"><input type="checkbox" :checked="slickSettings.windDependent"
               @change="changeSlicks({ windDependent: $event.target.checked })"> Fewer and aligned in more wind</label>
         </div>

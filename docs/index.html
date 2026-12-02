@@ -628,16 +628,17 @@ anisotropic filtering, on a tile sized so that the mean spacing between band cro
 <p>This is close to the measurement without further tuning. Cox &amp; Munk (1954) found a mean square slope of
 0.003 + 5.12 × 10⁻³ <i>U</i> on clean water and 0.008 + 1.56 × 10⁻³ <i>U</i> on slick-covered water. For the default sea
 at 6.8 m/s the simulation gives 0.0376 clean and 0.0188 in a slick, against 0.0379 and 0.0186 measured. Over the winds at
-which slicks are seen (2–8 m/s) the simulated in-slick slope stays within about 20 % of the measured one
-(<a class="figref" href="#fig-slicks"></a>, bottom). Above 8 m/s it grows faster than the measurement, because a fixed
+which slicks are seen (2–6 m/s) the simulated in-slick slope stays within about 20 % of the measured one
+(<a class="figref" href="#fig-slicks"></a>, bottom). Above about 8 m/s it grows faster than the measurement, because a fixed
 fraction of a growing short-wave slope is removed, while Cox &amp; Munk’s film damped more of it as the wind rose; the
 default coverage is zero there, so this does not show, but a damping that grows with the wind would fit the whole
 range (Appendix A).</p>
 
 <h4>7.4 The wind, and why slicks look glassy</h4>
-<p>With <code>windDependent</code> (default), the coverage falls from its value at 4 m/s to zero at 8 m/s (the wind breaks
-the films up), and between 2 and 6 m/s the bands turn to run along the wind and stretch up to 4× (Langmuir
-windrows). Nothing else is special about a slick in the renderer: with less slope variance, the mean Fresnel term is
+<p>With <code>windDependent</code> (default), the coverage falls from its value at 4 m/s to zero at 6 m/s (the wind breaks
+the films up; at 5.6 m/s, the upper limit of Whitney et al. 2021, a tenth of it is left), and between 2 and 5 m/s the bands turn to run along the wind and stretch up to 4× (Langmuir
+windrows). The low end of the window (about 1.1 m/s) needs no fade: below the light-wind onset (5.2) there are
+almost no ripples to damp, so a slick has no contrast with the water around it. Nothing else is special about a slick in the renderer: with less slope variance, the mean Fresnel term is
 higher at grazing angles, the sky is reflected from a sharper mip level, and the sun glitter concentrates. Towards the
 horizon a slick therefore shows as a bright, glassy band, because the rough water around it reflects a blurred and
 darker sky; under the sun it shows as a dark band in the glitter, as in the satellite images used to map them. Debug view
@@ -1112,9 +1113,6 @@ or a sentence in the paper.</p>
   <li><b>Cox &amp; Munk totals.</b> <code>slickDamping</code> reports 0.003 + 0.00508 <i>U</i> (clean) and 0.008 + 0.00162 <i>U</i>
     (slick), sums of the upwind and crosswind fits; the published fits of the total are 5.12 × 10⁻³ and 1.56 × 10⁻³ (used
     in this document). Only the comparison in the panel is affected; the budget uses the component fits.</li>
-  <li><b>Slick wind window.</b> Slicks are observed between ~1.1 and 5.6 m/s (Whitney et al. 2021); the default fade runs from
-    4 to 8 m/s. The low end is handled by the light-wind onset (no ripples, so no contrast). Consider ending the fade near
-    6 m/s.</li>
   <li><b>Slick damping above 8 m/s.</b> With a fixed <code>damping</code> of 0.85, the in-slick slope exceeds Cox &amp; Munk’s slick
     fit by about 70 % at 14 m/s (<a class="figref" href="#fig-slicks"></a>). Harmless with the default wind-dependent coverage,
     but a user who forces slicks in strong wind gets them too rough.</li>
