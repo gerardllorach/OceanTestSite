@@ -48,7 +48,7 @@ import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL, SMALL_BREAKERS_GLSL } from '/O
 // SIMPLE_SHADING (define set by OceanEntity for the 'low' quality, Assets/Ocean/Quality.js): the cheap pipeline
 // of the first version, for phones. Gerstner waves only (no FFT cascades, no strain, no mesh footprint), and a
 // Phong-like shading: Schlick Fresnel against a sky gradient, a sun highlight. Options (Scene > Quality), each a define:
-//   SKY_CUBEMAP     reflect the sky cube map (the skybox) instead of the gradient; blurred by the roughness if any
+//   SKY_CUBEMAP     reflect the sky cube map (Assets/Sky) instead of the gradient; blurred by the roughness if any
 //   ROUGH_FRESNEL   Fresnel averaged over the slopes finer than the mesh (Bruneton et al. 2010): the ripple slope
 //                   budget, u_rippleTailSigma2, as roughness. Less mirror-like at grazing angles
 
@@ -357,12 +357,26 @@ export const OceanProjectedGridFragShader = /* glsl */`
   uniform float u_slickLod;               // Mip of the ripple maps where the damped waves are averaged out
   uniform float u_slickPhi[16];           // Per mip: share of the cascade slope variance finer than it that is damped
 
-  // Sun
+  // Sun and moon (Assets/Sky/SkyEntity.js). Light values are pre-exposed (times the exposure of the eye adaptation),
+  // so they stay of the order of 1 day and night (mediump), and the colour is tone mapped with hdr(color, 1)
   uniform vec3 u_sunDirection;            // From the surface towards the sun (unit)
-  uniform vec3 u_sunColor;                // Colour and intensity (1, 1, 1 with a high sun)
+  uniform vec3 u_sunColor;                // Sun irradiance at the surface (after the atmosphere), pre-exposed
+  uniform vec3 u_moonDirection;
+  uniform vec3 u_moonColor;               // Moon irradiance at the surface, pre-exposed
 
-  // Sky: the skybox rendered into a cube map, with mipmaps (OceanEntity.captureSky)
+  // Sky: radiance of the sky (atmosphere and clouds, Assets/Sky/SkyCube.js) in a cube map, with mipmaps. Stored
+  // pre-exposed for the exposure of its render: times u_skyExposure gives the current exposure
   uniform samplerCube u_skyCube;
+  uniform float u_skyExposure;
+  uniform float u_skyTexel;               // rad, one texel of the base level
+  uniform float u_skyMaxLod;              // Last mip level (1 texel per face)
+  uniform vec3 u_skyZenith;               // Gradient until the cube is ready (and without it), pre-exposed
+  uniform vec3 u_skyHorizon;
+  // Shadows of the clouds on the sea (Assets/Sky/Clouds.js): transmittance of the sun light through the clouds over
+  // a window of +-u_cloudShadowWindow km around the origin, x east, z south
+  uniform sampler2D u_cloudShadow;
+  uniform bool u_cloudShadowOn;
+  uniform float u_cloudShadowWindow;
 
   // FFT cascades (Assets/Ocean/FFTOcean.js), mipmapped: sea (u_fft*) and surface ripples (u_ripple*)
   uniform bool u_fftEnabled;
@@ -441,16 +455,20 @@ export const OceanProjectedGridFragShader = /* glsl */`
   uniform float u_maxWaveHeight;
 
   const vec3 OCEAN_COLOR = vec3(0.016, 0.064, 0.192);
-  // Sky radiance. The factor 2 keeps the brightness of the previous version (skyColor * fresnel * 2)
-  const vec3 SKY_ZENITH = vec3(0.51, 0.75, 1.0) * 2.0;
-  const vec3 SKY_HORIZON = vec3(0.655, 0.84, 1.0) * 2.0;
-  const float SUN_IRRADIANCE = 6.0;
+  // Light from the water body: OCEAN_COLOR x (WATER_SKY x sky ambient radiance + WATER_SUN x sun irradiance x N.L).
+  // Scaled so that a day sky (sun 45° high, exposure 0.4: SkyState.js DAY_EXPOSURE) gives the water of the previous
+  // fixed sky. WATER_SUN = 1 / (SUN_E x DAY_EXPOSURE) (Assets/Sky/Atmosphere.js): the sun term is then the
+  // transmittance of the sun, as before
+  const float WATER_SKY = 2.0;
+  const float WATER_SUN = 1.0 / (160.0 * 0.4);
+  // Sun glitter: irradiance x the reflectance of the rough surface (physical: 1)
+  const float SUN_GLITTER = 1.0;
   // Whitecaps: diffuse reflectance of fresh and aged foam (lower in the red: the water in the foam absorbs it), the
-  // bubble cloud under the surface (turquoise), and the sun light on foam relative to the sky light
+  // bubble cloud under the surface (turquoise). Foam is Lambertian: sky radiance + sun irradiance x cos / pi
   const vec3 FOAM_FRESH = vec3(0.78, 0.84, 0.86);
   const vec3 FOAM_AGED = vec3(0.45, 0.52, 0.55);
   const vec3 BUBBLE_COLOR = vec3(0.012, 0.06, 0.05);
-  const float FOAM_SUN = 3.0;
+  const float FOAM_SUN = 1.0 / PI;
 
 
   // https://github.com/dli/waves/blob/master/simulation.js
@@ -460,22 +478,41 @@ export const OceanProjectedGridFragShader = /* glsl */`
 
   // Sky seen in a direction whose elevation has sine y: gradient from the horizon to the zenith
   vec3 skyRadiance(float y) {
-    return mix(SKY_HORIZON, SKY_ZENITH, sqrt(clamp(y, 0.0, 1.0)));
+    return mix(u_skyHorizon, u_skyZenith, sqrt(clamp(y, 0.0, 1.0)));
   }
 
   // Sky reflected in direction R. Rough water reflects a cone of directions of about "spread" radians: a blurrier
-  // mip level of the cube map. The colours are converted so that a perfect mirror (fresnel = 1) shows exactly the
-  // skybox after the tone mapping (hdr) below.
+  // mip level of the cube map
   vec3 skyReflection(vec3 R, float spread) {
     if (!u_skyReady)
       return 0.25 * skyRadiance(R.y - spread) + 0.5 * skyRadiance(R.y) + 0.25 * skyRadiance(R.y + spread);
     // A ray reflected downwards (back of a steep crest) would hit another wave and see the sky from there: mirror it
-    // upwards. The skybox is a dome with nothing below the horizon (clamping to it drew grey lines on the crests)
+    // upwards (below the horizon the cube holds the haze over the far sea, not the sky)
     vec3 dir = normalize(vec3(R.x, max(abs(R.y), 0.05), R.z));
-    float lod = clamp(log2(max(spread, 1e-4) / 0.0061), 0.0, 8.0); // 0.0061 rad: one texel of the 256 px cube
-    vec3 c = textureLod(u_skyCube, dir, lod).rgb;
-    c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); // Linear (render target) to display values
-    return -log(1.0 - min(c, vec3(0.96)));     // Inverse of hdr()
+    float lod = clamp(log2(max(spread, 1e-4) / u_skyTexel), 0.0, u_skyMaxLod);
+    return textureLod(u_skyCube, dir, lod).rgb * u_skyExposure;
+  }
+
+  // Transmittance of the clouds towards direction D (alpha of the sky cube; slightly blurred: penumbra)
+  float cloudTransmittance(vec3 D) {
+    if (!u_skyReady) return 1.0;
+    return textureLod(u_skyCube, D, 1.5).a;
+  }
+
+  // Direct sun light reaching the sea at xz (m): the cloud shadow map near the observer, the clouds in front of the
+  // sun seen from the observer beyond it
+  float sunVisibilityAt(vec2 xz, vec3 L) {
+    float fromObserver = cloudTransmittance(L);
+    if (!u_cloudShadowOn) return fromObserver;
+    vec2 uv = xz / (2000.0 * u_cloudShadowWindow) + 0.5;
+    float inside = 1.0 - smoothstep(0.42, 0.5, max(abs(uv.x - 0.5), abs(uv.y - 0.5)));
+    return mix(fromObserver, texture2D(u_cloudShadow, clamp(uv, 0.0, 1.0)).r, inside);
+  }
+
+  // Ambient radiance of the sky (mean over the upper hemisphere, about): lights the water body and the foam
+  vec3 skyAmbient() {
+    if (!u_skyReady) return 0.5 * u_skyZenith + 0.5 * u_skyHorizon;
+    return textureLod(u_skyCube, vec3(0.0, 1.0, 0.0), u_skyMaxLod).rgb * u_skyExposure;
   }
 
   // Slope variance of the surface along the azimuth of direction D (D projected on the tangent plane Tu, Tc)
@@ -709,11 +746,13 @@ ${FOAM_STATE_GLSL}
     vec3 sky = skyRadiance(R.y);
     #endif
     vec3 L = normalize(u_sunDirection);
-    float sunUp = L.y > 0.0 && !underwater ? 1.0 : 0.0;
-    // Sun highlight (Phong, as in the first version: no roughness, so a single sharp reflection)
-    vec3 sun = sunUp * 5.0 * pow(max(0.0, dot(R, L)), 80.0) * u_sunColor;
+    float sunUp = L.y > 0.0 && !underwater ? cloudTransmittance(L) : 0.0; // Hidden by the clouds
+    // Sun highlight (Phong, as in the first version: no roughness, so a single sharp reflection), and the moon's
+    vec3 sun = sunUp * (5.0 / 6.0) * SUN_GLITTER * pow(max(0.0, dot(R, L)), 80.0) * u_sunColor;
+    vec3 Lm = normalize(u_moonDirection);
+    if (Lm.y > 0.0 && !underwater) sun += cloudTransmittance(Lm) * (5.0 / 6.0) * pow(max(0.0, dot(R, Lm)), 80.0) * u_moonColor;
     float diffuse = sunUp * max(0.0, dot(N, L));
-    vec3 water = OCEAN_COLOR * (2.0 + diffuse * u_sunColor);
+    vec3 water = OCEAN_COLOR * (WATER_SKY * skyAmbient() + WATER_SUN * diffuse * u_sunColor);
     vec3 color = fresnel * sky + (1.0 - fresnel) * water + sun;
     if (u_debugView == 1) { gl_FragColor = vec4(vec3(fresnel), 1.0); return; }
     if (u_debugView == 2) { gl_FragColor = vec4(N.x * 0.5 + 0.5, N.y, N.z * 0.5 + 0.5, 1.0); return; }
@@ -900,14 +939,21 @@ ${FOAM_STATE_GLSL}
 
     // Sun glitter
     vec3 L = normalize(u_sunDirection);
+    // Direct sun light reaching the sea: dimmed by the clouds in front of the sun
+    float sunVisible = L.y > 0.0 ? sunVisibilityAt(xz, L) : 0.0;
     vec3 sun = vec3(0.0);
     if (L.y > 0.0 && !underwater)
-      sun = SUN_IRRADIANCE * u_sunColor * reflectedSunRadiance(L, V, N, Tu, Tc, sigmaSq);
+      sun = SUN_GLITTER * sunVisible * u_sunColor * reflectedSunRadiance(L, V, N, Tu, Tc, sigmaSq);
+    // Moon glade: the same reflection of the moon
+    vec3 Lm = normalize(u_moonDirection);
+    if (Lm.y > 0.0 && !underwater)
+      sun += cloudTransmittance(Lm) * u_moonColor * reflectedSunRadiance(Lm, V, N, Tu, Tc, sigmaSq);
 
     // Light from the water body (sky and sun light scattered up). With the rippled normal, so that the ripples still
     // show where the reflection is weak (looking down at the water)
-    float diffuse = L.y > 0.0 ? max(0.0, dot(N, L)) : 0.0;
-    vec3 water = OCEAN_COLOR * (2.0 + diffuse * u_sunColor);
+    float diffuse = L.y > 0.0 ? max(0.0, dot(N, L)) * sunVisible : 0.0;
+    vec3 skyLight = skyAmbient();
+    vec3 water = OCEAN_COLOR * (WATER_SKY * skyLight + WATER_SUN * diffuse * u_sunColor);
 
     // Whitecaps: foam is a diffuse scatterer, lit by the sky (blurred sky cube) and the sun (wrapped: light goes
     // through the foam). Under it, the bubble cloud brightens the water, seen along the refracted ray at a depth of
@@ -916,9 +962,8 @@ ${FOAM_STATE_GLSL}
     foamThickness = max(foamThickness, max(smallSource, 0.6 * sprayFoam));
     vec3 foamColor = vec3(0.0);
     if (u_foamEnabled) {
-      vec3 skyAmbient = skyReflection(vec3(0.0, 1.0, 0.0), 1.5);
-      float wrapLight = L.y > 0.0 ? clamp(dot(N, L) * 0.6 + 0.4, 0.0, 1.0) : 0.0;
-      vec3 foamLight = skyAmbient + FOAM_SUN * wrapLight * u_sunColor;
+      float wrapLight = L.y > 0.0 ? clamp(dot(N, L) * 0.6 + 0.4, 0.0, 1.0) * sunVisible : 0.0;
+      vec3 foamLight = skyLight + FOAM_SUN * wrapLight * u_sunColor;
       if (!underwater) {
         vec3 Rr = refract(-V, N, 1.0 / 1.33);
         float bubbleDepth = clamp(0.15 * u_foamLambda0 * exp2(3.0 * foamScale), 0.3, 4.0);
@@ -967,7 +1012,7 @@ ${FOAM_STATE_GLSL}
     // Debug view 9: the slicks in red over the shaded sea
     if (u_debugView == 9) color = mix(color, vec3(1.0, 0.12, 0.08), 0.75 * slick);
 
-    color = hdr(color, 0.99); // From David Li https://github.com/dli/waves/blob/master/simulation.js
+    color = hdr(color, 1.0); // From David Li https://github.com/dli/waves/blob/master/simulation.js. Pre-exposed
 
     // Underwater factor (if camera is above or below water)
     float underwaterFactor = (abs(cameraPosition.y)/cameraPosition.y)*0.5 + 0.5;

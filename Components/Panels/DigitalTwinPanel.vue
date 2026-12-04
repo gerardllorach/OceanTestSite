@@ -233,6 +233,8 @@ export default {
       twin.loading = false;
       if (names.status == 'fulfilled') Object.assign(twin, { names: names.value.names, namesExact: names.value.exact });
       else console.error('Could not name the sea', names.reason);
+      // The sky of this place (Environment > Sky & light)
+      window.eventBus.emit('DigitalTwinPanel_locationPicked', { lat, lon, name: (twin.names && twin.names[0]) || '' });
       if (wind.status == 'fulfilled') twin.wind = wind.value;
       else console.error(wind.reason);
       if (waves.status == 'fulfilled') Object.assign(twin, { Hm0: waves.value.Hm0, waveTime: waves.value.time });

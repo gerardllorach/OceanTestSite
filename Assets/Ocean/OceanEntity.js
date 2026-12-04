@@ -129,12 +129,24 @@ class OceanEntity {
         // Spacing of the grid vertices (mesh units, before the viewport scale): the vertex shader only displaces the
         // geometry with ripples that are at least ~4 vertices long
         u_gridStep: {value: this.gridEntity.gridStep.clone()},
-        // Sun
+        // Sun and moon (Assets/Sky/SkyEntity.js, setSun / setSky): pre-exposed irradiances at the surface
         u_sunDirection: {value: new THREE.Vector3(0, 1, 0)},
-        u_sunColor: {value: new THREE.Vector3(1, 1, 1)},
-        // Sky reflection: the skybox rendered into a cube map (captureSky). Gradient until it is ready
+        u_sunColor: {value: new THREE.Vector3(147, 131, 110)},
+        u_moonDirection: {value: new THREE.Vector3(0, -1, 0)},
+        u_moonColor: {value: new THREE.Vector3(0, 0, 0)},
+        // Sky: radiance in a cube map (Assets/Sky/SkyCube.js), pre-exposed for its render (u_skyExposure brings it to
+        // the current exposure). Gradient (u_skyZenith, u_skyHorizon) until it is ready
         u_skyCube: {value: null},
         u_skyReady: {value: false},
+        u_skyExposure: {value: 1},
+        u_skyTexel: {value: Math.PI / 2 / 256},
+        u_skyMaxLod: {value: 8},
+        u_skyZenith: {value: new THREE.Vector3(0.68, 1.42, 3.05)},
+        u_skyHorizon: {value: new THREE.Vector3(2.9, 5.4, 9.1)},
+        // Cloud shadows on the sea (setCloudShadow)
+        u_cloudShadow: {value: null},
+        u_cloudShadowOn: {value: false},
+        u_cloudShadowWindow: {value: 4},
         // FFT sea (Assets/Ocean/FFTOcean.js): tile of u_fftSize metres, u_fftN texels, repeated
         u_fftEnabled: {value: false},
         u_fftDisplacement: {value: null}, // (Dx, h, Dz)
@@ -482,20 +494,35 @@ class OceanEntity {
 
 
 
-  // SKY REFLECTION
-  // Render the skybox once into a cube map that the water reflects (with mipmaps: rough water reflects a blurred sky)
-  captureSky(renderer, skyObject) {
-    if (!this.oceanTile || !skyObject) return;
-    const target = new THREE.WebGLCubeRenderTarget(256, {
-      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-    const cubeCamera = new THREE.CubeCamera(0.1, 5000, target);
-    const skyScene = new THREE.Scene();
-    skyScene.add(skyObject.clone()); // Shares geometry and material, keeps the transform
-    cubeCamera.update(renderer, skyScene);
+  // SKY (Assets/Sky/SkyEntity.js)
+  // The sky cube the water reflects (with mipmaps: rough water reflects a blurred sky). texture: HDR cube, pre-exposed;
+  // texelAngle: rad per texel of its base level; size: texels per face
+  setSkyCube(texture, texelAngle, size) {
+    if (!this.oceanTile) return;
     const u = this.oceanTile.material.uniforms;
-    if (u.u_skyCube.value) u.u_skyCube.value.dispose();
-    u.u_skyCube.value = target.texture;
-    u.u_skyReady.value = true;
+    u.u_skyCube.value = texture;
+    u.u_skyReady.value = !!texture;
+    u.u_skyTexel.value = texelAngle;
+    u.u_skyMaxLod.value = Math.log2(size);
+  }
+  // Shadows of the clouds on the sea: texture (R: sun transmittance) over +-windowKm around the origin, or null (off)
+  setCloudShadow(texture, windowKm) {
+    if (!this.oceanTile) return;
+    const u = this.oceanTile.material.uniforms;
+    u.u_cloudShadow.value = texture;
+    u.u_cloudShadowOn.value = !!texture;
+    if (windowKm) u.u_cloudShadowWindow.value = windowKm;
+  }
+  // Light of the sky, pre-exposed: {skyExposure (current exposure / exposure of the cube), skyZenith, skyHorizon
+  // (gradient fallback, rgb arrays), moonDirection, moonColor}
+  setSky(sky) {
+    if (!this.oceanTile) return;
+    const u = this.oceanTile.material.uniforms;
+    if (sky.skyExposure != null) u.u_skyExposure.value = sky.skyExposure;
+    if (sky.skyZenith) u.u_skyZenith.value.fromArray(sky.skyZenith);
+    if (sky.skyHorizon) u.u_skyHorizon.value.fromArray(sky.skyHorizon);
+    if (sky.moonDirection) u.u_moonDirection.value.fromArray(sky.moonDirection);
+    if (sky.moonColor) u.u_moonColor.value.fromArray(sky.moonColor);
   }
 
 
@@ -794,7 +821,8 @@ class OceanEntity {
   }
 
   // SUN
-  // direction: THREE.Vector3 from the surface towards the sun. color: THREE.Color or {r, g, b} (intensity included)
+  // direction: THREE.Vector3 from the surface towards the sun. color: THREE.Color or {r, g, b}: irradiance at the
+  // surface, pre-exposed (Assets/Sky/SkyEntity.js)
   setSun(direction, color) {
     if (!this.oceanTile) return;
     const u = this.oceanTile.material.uniforms;

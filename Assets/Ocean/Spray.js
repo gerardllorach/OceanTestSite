@@ -71,15 +71,12 @@ const SPRAY_FOAM_PATCH = 4;         // Diameter of the bubble patch of a landed 
                                     // of the order of the whitecap coverage, but a single droplet is then invisible)
 const SPRAY_FOAM_DIFFUSION = 0.01;  // m^2/s: the foam spreads (~10 cm in half a second): close impacts merge
 
-// Sky ambient light of the foam, as in OceanProjectedGridShader.js (skyReflection of the zenith, spread 1.5)
+// Sky ambient light of the foam, as in OceanProjectedGridShader.js (skyAmbient: last mip of the sky cube, upwards).
+// Pre-exposed, like all the light of the sky (Assets/Sky/SkyEntity.js)
 const SKY_GLSL = /* glsl */`
-  const vec3 SKY_ZENITH = vec3(0.51, 0.75, 1.0) * 2.0;
-  const vec3 SKY_HORIZON = vec3(0.655, 0.84, 1.0) * 2.0;
   vec3 skyAmbient() {
-    if (!u_skyReady) return 0.25 * SKY_HORIZON + 0.25 * SKY_ZENITH + 0.5 * SKY_ZENITH;
-    vec3 c = textureLod(u_skyCube, vec3(0.0, 1.0, 0.0), 7.9).rgb;
-    c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
-    return -log(1.0 - min(c, vec3(0.96)));
+    if (!u_skyReady) return 0.5 * u_skyZenith + 0.5 * u_skyHorizon;
+    return textureLod(u_skyCube, vec3(0.0, 1.0, 0.0), u_skyMaxLod).rgb * u_skyExposure;
   }
 `;
 
@@ -88,7 +85,8 @@ const OCEAN_UNIFORMS = ['u_fftEnabled', 'u_fftDisplacement', 'u_fftSlopes', 'u_f
   'u_rippleEnabled', 'u_rippleDisplacement', 'u_rippleSlopes', 'u_rippleExtra', 'u_rippleSize', 'u_rippleN',
   'u_rippleStrain', 'u_foamEnabled', 'u_foam', 'u_foamCollapse', 'u_foamRadiusLod', 'u_collapseStrength',
   'u_trailDamping', 'u_foamSurge', 'u_seaDirection', 'u_smallEnabled', 'u_smallLevels', 'u_smallThreshold',
-  'u_smallWidth', 'u_smallShape', 'u_smallCrestLevels', 'u_smallCrestOffset', 'u_smallCrestWidth', 'u_seaSigmaJ', 'u_foamLambda0', 'u_windDirection', 'u_sunDirection', 'u_sunColor', 'u_skyCube', 'u_skyReady'];
+  'u_smallWidth', 'u_smallShape', 'u_smallCrestLevels', 'u_smallCrestOffset', 'u_smallCrestWidth', 'u_seaSigmaJ', 'u_foamLambda0', 'u_windDirection', 'u_sunDirection', 'u_sunColor', 'u_skyCube', 'u_skyReady',
+  'u_skyExposure', 'u_skyMaxLod', 'u_skyZenith', 'u_skyHorizon'];
 
 const OCEAN_DECLARATIONS = /* glsl */`
   uniform bool u_fftEnabled;
@@ -127,6 +125,10 @@ const OCEAN_DECLARATIONS = /* glsl */`
   uniform vec3 u_sunColor;
   uniform samplerCube u_skyCube;
   uniform bool u_skyReady;
+  uniform float u_skyExposure;
+  uniform float u_skyMaxLod;
+  uniform vec3 u_skyZenith;
+  uniform vec3 u_skyHorizon;
 `;
 
 // Displacement of the sea surface at rest position x0, as the ocean vertex shader draws it near the camera (FFT sea,
@@ -387,7 +389,7 @@ const dropletVertex = /* glsl */`
   ${SKY_GLSL}
   ${PARTICLE_GLSL}
   const vec3 FOAM_FRESH = vec3(0.78, 0.84, 0.86);
-  const float FOAM_SUN = 3.0;
+  const float FOAM_SUN = 1.0 / 3.14159265; // Lambertian, as the foam of the ocean shader
   varying float v_alpha;
   varying vec3 v_color;
 
@@ -422,7 +424,7 @@ const dropletFragment = /* glsl */`
     vec2 c = gl_PointCoord * 2.0 - 1.0;
     float r2 = dot(c, c);
     if (r2 > 1.0 || v_alpha <= 0.0) discard;
-    outColor = vec4(1.0 - exp(-v_color * 0.99), v_alpha * smoothstep(1.0, 0.5, r2)); // Tone mapping of the ocean (hdr)
+    outColor = vec4(1.0 - exp(-v_color), v_alpha * smoothstep(1.0, 0.5, r2)); // Tone mapping of the ocean (hdr, pre-exposed)
   }
 `;
 
