@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { WaveProbe } from '/OceanTestSite/Assets/Objects/WaveProbe.js';
 import { RulerEntity } from '/OceanTestSite/Assets/Objects/Ruler/RulerEntity.js';
 import { BuoyEntity, BUOY_TYPES } from '/OceanTestSite/Assets/Objects/BuoysAndDrifters/BuoyEntity.js';
@@ -101,6 +102,36 @@ class ObjectsManager {
   // Whether the object drifts now
   drifts() {
     return !!(this.entity && this.entity.canDrift() && this.settings.drifting);
+  }
+
+  // An object is drawn (the ruler too): it can be seen through the water
+  hasVisibleObject() {
+    return !!(this.visible && this.entity && this.entity.root.visible && this.entity.visual);
+  }
+
+  // World box of the object drawn (out: Box3), or null: for the screen box of what is seen through the water
+  // (Transmission.js). Meshes by their bounding boxes; skinned meshes (dummy, SVP drogue) by their bones, plus a margin
+  // for the thickness of the limbs (their bounding boxes are those of the rest pose)
+  visibleBounds(out) {
+    if (!this.hasVisibleObject()) return null;
+    out.makeEmpty();
+    const b = this._b || (this._b = new THREE.Box3()), v = this._v || (this._v = new THREE.Vector3());
+    const add = o => {
+      if (!o.visible) return false;
+      if (o.isSkinnedMesh) {
+        for (const bone of o.skeleton.bones) out.expandByPoint(v.setFromMatrixPosition(bone.matrixWorld));
+        out.expandByScalar(0.3);
+      } else if (o.isMesh) {
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        out.union(b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+      }
+      return true;
+    };
+    const walk = o => { if (add(o)) for (const c of o.children) walk(c); };
+    this.entity.root.updateMatrixWorld();
+    walk(this.entity.visual);
+    if (this.entity.drogue) walk(this.entity.drogue.group);
+    return out.isEmpty() ? null : out;
   }
 
   // World point a camera following the object looks at (out: Vector3), or null

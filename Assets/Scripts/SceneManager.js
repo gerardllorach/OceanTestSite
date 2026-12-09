@@ -14,6 +14,7 @@ import * as Quality from '/OceanTestSite/Assets/Ocean/Quality.js';
 import { TextMeshEntity } from '/OceanTestSite/Assets/TextMesh/TextMeshEntity.js';
 
 import { ObjectsManager } from '/OceanTestSite/Assets/Objects/ObjectsManager.js';
+import { Transmission, OBJECT_LAYER, WATER_CLARITY } from '/OceanTestSite/Assets/Ocean/Transmission.js';
 
 import { Recorder } from './Recorder.js';
 
@@ -36,6 +37,15 @@ class SceneManager{
     const renderer = new THREE.WebGLRenderer({ canvas });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer = renderer;
+    // Texture units. three.js warns from MAX_TEXTURE_IMAGE_UNITS (16), the limit of samplers per shader stage, but it
+    // numbers the units of a program across its stages; units go up to MAX_COMBINED_TEXTURE_IMAGE_UNITS (>= 32 in
+    // WebGL2, which three.js's own state cache already uses). The ocean uses 5 samplers in its vertex shader and 15 in
+    // its fragment shader (with the objects seen through the water, Assets/Ocean/Transmission.js), 18 units in all:
+    // each stage stays within 16, so the program is valid. Keep each stage under 16 when adding textures to the ocean
+    {
+      const gl = renderer.getContext();
+      renderer.capabilities.maxTextures = Math.max(renderer.capabilities.maxTextures, gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS));
+    }
 
     const fov = 45;
     const aspect = 2;  // the canvas default
@@ -147,6 +157,9 @@ class SceneManager{
     // Object in the sea (Environment > Objects): the ruler, a buoy, a drifter, a vessel or a rescue dummy, floating on
     // the waves (Assets/Objects)
     this.objects = new ObjectsManager(scene, renderer, this.ocean, { lowOnly: this.ocean.getQuality().name == 'low' });
+    // Its parts under the water seen through it (Assets/Ocean/Transmission.js)
+    this.transmission = new Transmission(renderer, this.ocean);
+    this.transmission.setQuality(this.ocean.getQuality().name);
 
 
 
@@ -159,6 +172,7 @@ class SceneManager{
       const intensity = 0.6 * Math.PI;
       const light = new THREE.HemisphereLight(skyColor, groundColor, intensity);
       scene.add(light);
+      light.layers.enable(OBJECT_LAYER); // Also lights the objects seen through the water (Transmission.js)
       this.hemiLight = light;
     }
 
@@ -170,6 +184,7 @@ class SceneManager{
       light.target.position.set(0, 0, 0);
       scene.add(light);
       scene.add(light.target);
+      light.layers.enable(OBJECT_LAYER);
       this.sunLight = light;
     }
     this.sky.publishLight();
@@ -315,6 +330,7 @@ class SceneManager{
   setQuality = function(name){
     this.ocean.setQuality(name);
     this.objects.setQuality(name);
+    this.transmission.setQuality(name);
     if (Quality.QUALITY_PRESETS[name]) this.sky.setQuality(name, Quality.QUALITY_PRESETS[name].skyCubeSize);
     Quality.saveQuality(name);
   }
@@ -385,6 +401,14 @@ class SceneManager{
     }
     this.emitFollow();
   }
+  // OBJECTS SEEN THROUGH THE WATER (Assets/Ocean/Transmission.js): {enabled, clarity ('clear', 'coastal', 'turbid')}
+  setTransmission = function(options){
+    this.transmission.setOptions(options);
+  }
+  getTransmission = function(){
+    return { ...this.transmission.getOptions(), clarities: WATER_CLARITY };
+  }
+
   // The object back to the centre (and the camera with it)
   resetObjectPosition = function(){
     this.objects.resetPosition();
@@ -893,6 +917,9 @@ class SceneManager{
     // Camera transitions and following the object (after the object moved)
     this.updateCamera();
 
+    // The objects alone, to be seen through the water
+    this.transmission.render(this.scene, this.selectedCamera,
+      this.objects.visibleBounds(this._objectBounds || (this._objectBounds = new THREE.Box3())), this.hemiLight);
     this.renderer.render(this.scene, this.selectedCamera);
 
     this.controls.update();

@@ -197,6 +197,17 @@ class OceanEntity {
         u_rippleFoamEnabled: {value: false},
         u_rippleFoam: {value: null},
         u_rippleFoamWindow: {value: new THREE.Vector3(0, 0, 96)},    // (min x, min z, side) in metres
+        // The objects seen through the water (Assets/Ocean/Transmission.js): the objects alone, colour and depth
+        u_transmissionEnabled: {value: false},
+        u_sceneColor: {value: null},
+        u_sceneDepth: {value: null},
+        u_resolution: {value: new THREE.Vector2(1, 1)},
+        u_invViewProj: {value: new THREE.Matrix4()},
+        u_waterAbsorption: {value: new THREE.Vector3(0.9, 0.55, 0.6)},
+        u_viewProj: {value: new THREE.Matrix4()},
+        u_waterDiffuse: {value: new THREE.Vector3(0.5, 0.25, 0.35)},
+        u_objectRect: {value: new THREE.Vector4(0, 0, 1, 1)},
+        u_focalPx: {value: 500},
         // Debug views: 0 final, 1 Fresnel, 2 normal, 3 roughness, 4 ripple slopes, 5 long-wave stretch, 6 foam,
         // 7 Jacobian of the FFT sea, 8 foam by breaking scale, 9 surface slicks
         u_debugView: {value: 0},

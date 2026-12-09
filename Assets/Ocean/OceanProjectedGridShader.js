@@ -340,6 +340,17 @@ export const OceanProjectedGridFragShader = /* glsl */`
   varying vec3 v_Normal;        // Normal of the Gerstner surface
   varying highp vec3 v_wavePosition;  // Position displaced by the Gerstner waves and the FFT cascades
   varying vec3 v_gerstnerStrain; // Strain of the Gerstner waves (dDx/dx, dDz/dz, dDx/dz)
+  // The objects seen through the water: the objects alone, colour and depth (Assets/Ocean/Transmission.js)
+  uniform bool u_transmissionEnabled;
+  uniform sampler2D u_sceneColor;
+  uniform sampler2D u_sceneDepth;
+  uniform vec2 u_resolution;       // Drawing buffer (pixels)
+  uniform mat4 u_invViewProj;      // Clip space to world
+  uniform vec3 u_waterAbsorption;  // Beam attenuation c, 1/m (red, green, blue)
+  uniform vec3 u_waterDiffuse;     // Diffuse attenuation Kd of the light coming down, 1/m
+  uniform mat4 u_viewProj;         // World to clip space
+  uniform vec4 u_objectRect;       // Screen box of the object (uv: min x, min y, max x, max y)
+  uniform float u_focalPx;         // Pixels of u_sceneColor per unit of tan(angle)
 
   uniform vec2 u_rippleTailSigma2;        // Slope variance finer than the ripple grid (upwind, crosswind)
   uniform float u_rippleStrain;           // Ripples strained by the long waves. 0: off, 1: Longuet-Higgins & Stewart
@@ -669,6 +680,12 @@ ${SMALL_BREAKERS_GLSL}
 
 ${FOAM_STATE_GLSL}
 
+  // World position of the point of the depth target at screen uv
+  vec3 worldFromDepth(vec2 uv, float depth) {
+    vec4 p = u_invViewProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    return p.xyz / p.w;
+  }
+
   // Foam at rest position xz for a foam value (mean coverage): (fraction of the pixel covered, thickness 0..1). Near
   // the camera the detail texture draws it: foam where detail < foam, so as the foam ages it breaks into a network of
   // edges and patches instead of fading out evenly (the detail has a uniform histogram, so the mean coverage is
@@ -970,6 +987,38 @@ ${FOAM_STATE_GLSL}
         water += BUBBLE_COLOR * bubbles * foamLight;
       }
       foamColor = mix(FOAM_AGED, FOAM_FRESH, foamThickness) * foamLight;
+    }
+
+    // THE OBJECTS SEEN THROUGH THE WATER (Assets/Ocean/Transmission.js), inside the screen box of the object:
+    // - the point of the object behind the surface along the view, if it is under the water (depth read): its depth;
+    // - refraction (Snell): the ray bent by the surface (normal with the ripples) down to that depth, projected to the
+    //   screen: the object looks raised, and the deeper it is the more the ripples scramble it;
+    // - what is left of its light: exp(-c * path in the water along the bent ray - Kd * depth);
+    // - blur: the image is read at a coarser level the wider the spread of the rays: the unresolved ripples bend them by
+    //   ~(1 - 1/1.33) of their slope spread, the water scatters them by ~0.02 rad, along the path in the water.
+    // It replaces part of the light of the water body; the reflection (Fresnel), the glitter and the foam stay on top
+    vec2 suv = gl_FragCoord.xy / u_resolution;
+    if (u_transmissionEnabled && !underwater && all(greaterThan(suv, u_objectRect.xy)) && all(lessThan(suv, u_objectRect.zw))) {
+      float depth = texture2D(u_sceneDepth, suv).r;
+      if (depth < 1.0) {
+        vec3 P = worldFromDepth(suv, depth);
+        float surfDist = distance(cameraPosition, v_wavePosition);
+        float below = v_wavePosition.y - P.y;
+        if (distance(cameraPosition, P) > surfDist + 0.01 && below > 0.0) {
+          vec3 Rr = refract(-V, N, 1.0 / 1.33);
+          float path = below / max(-Rr.y, 0.1);
+          vec4 clip = u_viewProj * vec4(v_wavePosition + Rr * path, 1.0);
+          vec2 ruv = clip.xy / clip.w * 0.5 + 0.5;
+          float spread = 0.25 * sqrt(sigmaV2) + 0.02;
+          float lod = log2(max(1.0, spread * path / surfDist * u_focalPx));
+          vec4 seen = textureLod(u_sceneColor, ruv, lod); // Mipmaps: colour times coverage
+          vec3 T = exp(-u_waterAbsorption * path - u_waterDiffuse * below);
+          // Displayed colour of the object (sRGB) back to the radiance before hdr(): hdr(x) = 1 - exp(-x)
+          vec3 seenRGB = seen.rgb / max(seen.a, 1e-3);
+          vec3 object = -log(1.0 - clamp(pow(max(seenRGB, vec3(0.0)), vec3(1.0 / 2.2)), 0.0, 0.98));
+          water = mix(water, object, T * seen.a);
+        }
+      }
     }
 
     vec3 color = fresnel * sky + (1.0 - fresnel) * water + sun;

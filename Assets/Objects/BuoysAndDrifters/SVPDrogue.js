@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OBJECT_LAYER } from '/OceanTestSite/Assets/Ocean/Transmission.js';
 
 // TETHER AND DROGUE OF THE SVP DRIFTER (DrifterEntity.js): a chain of bones, moved by a hanging rope.
 //
@@ -80,6 +81,7 @@ class SVPDrogue {
     const mesh = new THREE.SkinnedMesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.bind(this.skeleton, new THREE.Matrix4());
+    mesh.layers.enable(OBJECT_LAYER); // Seen through the water
     this.group.add(mesh);
     return mesh;
   }

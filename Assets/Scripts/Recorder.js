@@ -197,6 +197,8 @@ class Recorder {
     this.ocean.gridEntity.update(this.ocean.oceanTile, this.cameraL);
     // Hide helpers
     this.displayHelpers(false);
+    // The objects seen through the water need a target of the main renderer: not in this one
+    this.ocean.oceanTile.material.uniforms.u_transmissionEnabled.value = false;
     // Update shader to paint in grayscale
     this.ocean.oceanTile.material.uniforms.u_grayscale.value = grayscale;
     // Paint canvas
@@ -212,6 +214,8 @@ class Recorder {
     this.ocean.gridEntity.update(this.ocean.oceanTile, this.cameraR);
     // Hide helpers
     this.displayHelpers(false);
+    // The objects seen through the water need a target of the main renderer: not in this one
+    this.ocean.oceanTile.material.uniforms.u_transmissionEnabled.value = false;
     // Update shader to paint in grayscale
     this.ocean.oceanTile.material.uniforms.u_grayscale.value = grayscale;
     // Paint canvas
@@ -226,6 +230,8 @@ class Recorder {
     this.ocean.gridEntity.update(this.ocean.oceanTile, this.cameraTop);
     // Hide helpers
     this.displayHelpers(false);
+    // The objects seen through the water need a target of the main renderer: not in this one
+    this.ocean.oceanTile.material.uniforms.u_transmissionEnabled.value = false;
     // Update shader to paint in grayscale
     this.ocean.oceanTile.material.uniforms.u_paintWaveHeight.value = true;
     this.ocean.oceanTile.material.uniforms.u_maxWaveHeight.value = maxWaveHeight;

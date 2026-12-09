@@ -113,6 +113,9 @@ export default {
     window.eventBus.on('ObjectsPanel_resetPosition', () => {
       this.sceneManager.resetObjectPosition();
     });
+    window.eventBus.on('ObjectsPanel_transmissionChanged', (options) => {
+      this.sceneManager.setTransmission(options);
+    });
     window.eventBus.on('ObjectsPanel_lettersChanged', (visible) => {
       this.sceneManager.setCompassLetters(visible);
     });

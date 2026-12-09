@@ -73,6 +73,20 @@
       <div class="muted">Model: {{ lodText }}</div>
     </div>
 
+    <!-- THE OBJECT SEEN THROUGH THE WATER (Assets/Ocean/Transmission.js) -->
+    <div v-if="settings.id != 'none'" class="container-vertical options">
+      <p class="section-title">Water transparency</p>
+      <label class="check"><input type="checkbox" :checked="transmission.enabled"
+        @change="setTransmission({ enabled: $event.target.checked })"> See the parts under the water</label>
+      <div class="segmented" role="radiogroup" aria-label="Clarity of the water">
+        <button v-for="(c, key) in transmission.clarities" :key="key" class="clickable" role="radio"
+          :aria-checked="transmission.clarity == key" :class="{ 'button-active': transmission.clarity == key }"
+          :disabled="!transmission.enabled" @click="setTransmission({ clarity: key })">{{ c.label }}</button>
+      </div>
+      <p class="hint left">The water lets the object through, fading with depth (red first) and bent by the waves; the
+        reflection at grazing angles and the foam hide it. Not in low quality.</p>
+    </div>
+
     <!-- CATALOG -->
     <div v-for="group in groups" :key="group.name" class="container-vertical options">
       <p class="section-title">{{ group.name }}</p>
@@ -142,6 +156,7 @@ export default {
       canDrift: false,
       seaDirection: null,
       letters: window.sceneManager ? window.sceneManager.lettersVisible : true,
+      transmission: window.sceneManager ? window.sceneManager.getTransmission() : { enabled: true, clarity: 'coastal', clarities: {} },
       ATTRIBUTIONS, DATASET, TRAWLER,
     };
   },
@@ -184,6 +199,10 @@ export default {
     },
     select: function (id) {
       this.change({ id });
+    },
+    setTransmission: function (partial) {
+      Object.assign(this.transmission, partial);
+      window.eventBus.emit('ObjectsPanel_transmissionChanged', partial);
     },
     setLetters: function (visible) {
       this.letters = visible;
