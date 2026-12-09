@@ -110,6 +110,17 @@ export default {
     window.eventBus.on('ObjectsPanel_changed', (settings) => {
       this.sceneManager.setObjectSettings(settings);
     });
+    window.eventBus.on('ObjectsPanel_resetPosition', () => {
+      this.sceneManager.resetObjectPosition();
+    });
+    window.eventBus.on('ObjectsPanel_lettersChanged', (visible) => {
+      this.sceneManager.setCompassLetters(visible);
+    });
+    // Camera following the object (bottom-right button)
+    window.eventBus.on('SidePanel_followClicked', () => {
+      this.sceneManager.changeCamera('F');
+      this.sceneManager.setFollow(!this.sceneManager.follow);
+    });
     // ***** RECORD HEIGHT PANEL *****
     window.eventBus.on('RenderHeightPanel_coverageChange', (coverage) => {
       this.sceneManager.recorder.changeCoverage(coverage);

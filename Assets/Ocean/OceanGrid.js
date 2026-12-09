@@ -138,15 +138,14 @@ export class OceanGrid {
       // Intersect point is behind the camera
       if (dotResult < 0) {
         // Find intersection between frustrum and XZ plane
-        this.intersectionPoint.copy(this.rayCameraUserToRowCentralVertex).normalize().multiplyScalar(this.cameraUser.far); // Extend ray to end of frustrum (cameraUser.far)
-        this.intersectionPoint.y = 0;
+        this.alongRay(this.intersectionPoint, this.rayCameraUserToRowCentralVertex); // Extend ray to end of frustrum (cameraUser.far)
         // Calculate cameraGrid position and orientation
         this.calculateCameraGridMatrix(this.intersectionPoint, this.rowCentralVertex);
       }
       // Intersect point is further away than camera frustrum, i.e., it is approximating the horizon
-      else if (this.intersectionPoint.length() > this.cameraUser.far) {
+      else if (this.horizontalDistance(this.intersectionPoint) > this.cameraUser.far) {
         // Limit the intersection point to camera.far
-        this.intersectionPoint.normalize().multiplyScalar(this.cameraUser.far);
+        this.toFar(this.intersectionPoint);
         this.calculateCameraGridMatrix(this.intersectionPoint, this.rowCentralVertex);
       }
       // Intersect point is in front of camera and inside frustrum
@@ -158,10 +157,8 @@ export class OceanGrid {
 
     // Rare case when the ray is looking at the horizon
     else {
-      debugger;
       // Find intersection between frustrum and XZ plane
-      this.intersectionPoint.copy(this.rayCameraUserToRowCentralVertex).normalize().multiplyScalar(this.cameraUser.far); // Extend ray to end of frustrum (cameraUser.far)
-      this.intersectionPoint.y = 0;
+      this.alongRay(this.intersectionPoint, this.rayCameraUserToRowCentralVertex); // Extend ray to end of frustrum (cameraUser.far)
       // HACK - COUNTER HACK
       //this.intersectionPoint.multiplyScalar(-1);
       // Calculate cameraGrid position and orientation
@@ -221,7 +218,7 @@ export class OceanGrid {
       this.secondIntersectionPoint.copy(this.cameraUser.position).add(ray.multiplyScalar(t));
 
       // Intersect point is further away than camera frustrum, i.e., it is approximating the horizon
-      if (this.secondIntersectionPoint.length() > this.cameraUser.far) {
+      if (this.horizontalDistance(this.secondIntersectionPoint) > this.cameraUser.far) {
         console.log("Do not paint (cameraUser looking towards horizon but too far).");
         return;
       } 
@@ -240,7 +237,7 @@ export class OceanGrid {
         // CONTINUE SCRIPT
         // CALCULATE CAMERA LOOKAT AND oceanGrid HEIGHT (RANGE)
         // Extend intersect point to horizon
-        intersectionPoint.normalize().multiplyScalar(this.cameraUser.far);
+        this.toFar(intersectionPoint);
         
         // Calculate top and bottom central vertices of ocean grid
         this.gridTopCentralVertex.subVectors(intersectionPoint, this.cameraGrid.position).normalize().multiplyScalar(this.distanceFrontCamera).add(this.cameraGrid.position);
@@ -268,6 +265,23 @@ export class OceanGrid {
 
 
 
+  // Distances to the horizon are measured from the camera, not from the origin of the scene (the camera follows objects
+  // that drift far away): horizontal distance from the camera
+  horizontalDistance = function(point){
+    const c = this.cameraUser.position;
+    return Math.hypot(point.x - c.x, point.z - c.z);
+  }
+  // Point on the sea plane at cameraUser.far from the camera, in the horizontal direction of point (from the camera)
+  toFar = function(point){
+    const c = this.cameraUser.position, d = Math.hypot(point.x - c.x, point.z - c.z) || 1, k = this.cameraUser.far / d;
+    return point.set(c.x + (point.x - c.x) * k, 0, c.z + (point.z - c.z) * k);
+  }
+  // Point on the sea plane at cameraUser.far from the camera, along the horizontal part of a ray from the camera
+  alongRay = function(out, ray){
+    const c = this.cameraUser.position, len = ray.length() || 1, k = this.cameraUser.far / len;
+    return out.set(c.x + ray.x * k, 0, c.z + ray.z * k);
+  }
+
   // Make as if it was a child of camera
   updateObjectMatrixAccordingToCamera = function(node, inCam){
     let cam = inCam || this.cameraUser;
@@ -282,6 +296,10 @@ export class OceanGrid {
     let u = material.uniforms;
     u.u_cameraModelMatrix.value = this.cameraGrid.matrix;
     u.u_cameraGridPosition.value = this.cameraGrid.position;
+    // The camera the grid was built for (the shader mirrors the points behind the camera through it). Not three.js's
+    // cameraPosition, which is not refreshed on every draw
+    if (u.u_cameraUserPosition) this.cameraUser.getWorldPosition(u.u_cameraUserPosition.value);
+    if (u.u_horizonDistance) u.u_horizonDistance.value = 0.95 * (this.cameraUser.far || 2000);
     u.u_cameraViewportScale.value.x = this.cameraUser.aspect || 1; // For ortographic cameras
     u.u_cameraViewportScale.value.y = this.yHeightScale;
   }

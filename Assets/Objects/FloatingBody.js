@@ -14,8 +14,11 @@ import * as THREE from 'three';
 // `follow` < 1 for bodies that stay upright (a spar, a drifter held by its drogue).
 //
 // Horizontally the body follows the surface particle of its anchor (Lagrangian): the orbital motion of the waves
-// (Gerstner / Tessendorf), around the anchor, with no drift. A breaking crest pushes it forward (towards the speed of
-// the breaker) and down; a slow spring brings it back to its anchor, so that it stays in view.
+// (Gerstner / Tessendorf), around the anchor. A breaking crest pushes it forward (towards the speed of the breaker)
+// and down.
+//  - moored (drifting false): a slow spring (the mooring) brings it back to its anchor.
+//  - drifting: the anchor itself moves, with the drift velocity (Stokes drift and leeway, Drift.js) and the push of
+//    the breakers, which the water slows down (drag) but does not undo.
 //
 // Probes: body-frame offsets [side (+x, starboard), forward (+z, bow)] in metres. One probe: the slope is the normal of
 // the surface averaged over the footprint. Several: the plane through the surface points (vessel: bow, stern, sides).
@@ -57,7 +60,12 @@ class FloatingBody {
   surge = new THREE.Vector2(); vSurge = new THREE.Vector2();
   breaking = 0;                // Smoothed breaking on the body (0..1)
 
-  // Surface samples (two, for the rate and the extrapolation): [time, eta, x, z, nPitch, nRoll, breaking, speed]
+  drifting = false;
+  driftVelocity = new THREE.Vector2(); // m/s, world xz (set each frame by the object, Drift.js)
+  waterVelocity = new THREE.Vector2(); // Orbital velocity of the surface particle at the anchor (m/s)
+
+  // Surface samples (two, for the rate and the extrapolation): [time, eta, Dx, Dz, nPitch, nRoll, breaking, speed]
+  // (Dx, Dz: horizontal displacement of the surface particle from its rest position)
   samples = [null, null];
   probeIndex = [];
 
@@ -98,7 +106,7 @@ class FloatingBody {
     for (let k = 0; k < n; k++) {
       probe.get(this.probeIndex[k], r);
       const [side, forward] = this.spec.probes[k];
-      eta += r.y; x += r.x - (side * sx + forward * fx); z += r.z - (side * sz + forward * fz);
+      eta += r.y; x += r.x - r.restX; z += r.z - r.restZ;
       nx += r.nx; nz += r.nz;
       if (r.breaking > breaking) { breaking = r.breaking; scale = r.scale; }
       pts.push([r.x, r.y, r.z]);
@@ -167,19 +175,25 @@ class FloatingBody {
       this.vRoll += ar * h; this.roll += this.vRoll * h;
       this.pitch = THREE.MathUtils.clamp(this.pitch, -0.8, 0.8);
       this.roll = THREE.MathUtils.clamp(this.roll, -0.8, 0.8);
-      // Surge: dragged towards the speed of the breaker while it breaks, then back to the anchor
+      // Surge: dragged towards the speed of the breaker while it breaks. Moored: then back to the anchor. Drifting:
+      // the water slows it down (~3 surge times) and the anchor keeps the distance
       const target = brk * sf[7];
       const drag = brk / s.surgeTime;
       for (const [c, d] of [['x', seaDirection.x], ['y', seaDirection.y]]) {
-        const a = drag * (target * d - this.vSurge[c]) - wReturn * wReturn * this.surge[c] - 2 * 0.8 * wReturn * this.vSurge[c];
+        let a = drag * (target * d - this.vSurge[c]);
+        if (this.drifting) a -= this.vSurge[c] / (3 * s.surgeTime);
+        else a -= wReturn * wReturn * this.surge[c] + 2 * 0.8 * wReturn * this.vSurge[c];
         this.vSurge[c] += a * h;
-        this.surge[c] += this.vSurge[c] * h;
+        if (this.drifting) this.anchor[c] += (this.driftVelocity[c] + this.vSurge[c]) * h;
+        else this.surge[c] += this.vSurge[c] * h;
       }
       const len = this.surge.length();
       if (len > s.maxSurge) { this.surge.multiplyScalar(s.maxSurge / len); this.vSurge.multiplyScalar(0.5); }
     }
-    // Pose: waterline frame at the surface particle (plus the surge), tilted, turned to its heading
-    this.position.set(sf[2] + this.surge.x, this.z, sf[3] + this.surge.y);
+    // Pose: waterline frame at the surface particle (its rest position, the anchor, plus its displacement) plus the
+    // surge, tilted, turned to its heading
+    this.waterVelocity.set(sf[9], sf[10]);
+    this.position.set(this.anchor.x + sf[2] + this.surge.x, this.z, this.anchor.y + sf[3] + this.surge.y);
     const up = this._up || (this._up = new THREE.Vector3());
     up.set(this.pitch * fx + this.roll * sx, 1, this.pitch * fz + this.roll * sz).normalize();
     const yaw = this._yaw || (this._yaw = new THREE.Quaternion());
@@ -188,11 +202,23 @@ class FloatingBody {
     return true;
   }
 
+  // Back to (x, z), at rest
+  resetPosition(x = 0, z = 0) {
+    this.anchor.set(x, z);
+    this.surge.set(0, 0); this.vSurge.set(0, 0);
+  }
+
+  // Where the body is, without the orbital motion of the waves (for a camera that follows it)
+  centre(out) {
+    return out.set(this.anchor.x + this.surge.x, this.anchor.y + this.surge.y);
+  }
+
   // For the panel
   getState() {
     return {
       heave: this.z, pitch: Math.atan(this.pitch) * 180 / Math.PI, roll: Math.atan(this.roll) * 180 / Math.PI,
-      breaking: this.breaking, surge: this.surge.length(),
+      breaking: this.breaking, surge: this.drifting ? 0 : this.surge.length(),
+      x: this.anchor.x + this.surge.x, z: this.anchor.y + this.surge.y,
     };
   }
 }

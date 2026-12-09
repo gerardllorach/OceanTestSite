@@ -143,6 +143,7 @@ class WaveProbe {
   count = 0;
   probes = new Float32Array(MAX_PROBES * 4);
   results = new Float32Array(MAX_PROBES * 8);
+  resultInputs = new Float32Array(MAX_PROBES * 4); // The probes that gave `results` (x, z, footprint, world)
   resultCount = 0;
   resultTime = -1;      // Ocean time of the surface in `results`
   resultVersion = 0;    // +1 at each new result
@@ -200,24 +201,26 @@ class WaveProbe {
     const u = this.material.uniforms.u_probes.value;
     for (let i = 0; i < this.count; i++) u[i].fromArray(this.probes, i * 4);
     const count = this.count, time = this.ocean.time, renderer = this.renderer;
+    const inputs = this.probes.slice(0, count * 4);
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(previous);
     if (this.synchronous) {
       renderer.readRenderTargetPixels(this.target, 0, 0, MAX_PROBES, 2, this.readBuffer);
-      this.store(this.readBuffer, count, time, tag);
+      this.store(this.readBuffer, count, time, tag, inputs);
       return;
     }
     this.pending = true;
     renderer.readRenderTargetPixelsAsync(this.target, 0, 0, MAX_PROBES, 2, this.readBuffer)
-      .then(buffer => this.store(buffer, count, time, tag))
+      .then(buffer => this.store(buffer, count, time, tag, inputs))
       .catch(e => { console.warn('WaveProbe: readback failed, using the CPU (Gerstner waves only)', e); this.gpuSupported = false; })
       .finally(() => { this.pending = false; });
   }
 
   // Readback rows (row 0: position and breaking; row 1: normal and breaker scale) into results: 8 floats per probe
-  store(buffer, count, time, tag) {
+  store(buffer, count, time, tag, inputs) {
+    this.resultInputs.set(inputs);
     for (let i = 0; i < count; i++) {
       for (let c = 0; c < 4; c++) {
         this.results[i * 8 + c] = buffer[i * 4 + c];
@@ -232,6 +235,7 @@ class WaveProbe {
 
   // CPU: the Gerstner waves of the ocean (the same chain as the shader, see Assets/Scripts/OceanAnalysis/gerstner.js)
   runCPU(tag) {
+    this.resultInputs.set(this.probes.subarray(0, this.count * 4));
     const params = this.ocean.oceanParams, time = this.ocean.time;
     const n = Math.min(params.numWaves, 1024);
     if (!this.waves || this.waves.length != n) this.waves = Array.from({ length: n }, () => ({}));
@@ -283,12 +287,13 @@ class WaveProbe {
     return out;
   }
 
-  // Result i: {x, y, z, breaking, nx, ny, nz, scale}, or null if there is none yet
+  // Result i: {x, y, z, breaking, nx, ny, nz, scale, restX, restZ (the probe's own x, z)}, or null if there is none yet
   get(i, out = {}) {
     if (i < 0 || i >= this.resultCount) return null;
     const r = this.results, o = i * 8;
     out.x = r[o]; out.y = r[o + 1]; out.z = r[o + 2]; out.breaking = r[o + 3];
     out.nx = r[o + 4]; out.ny = r[o + 5]; out.nz = r[o + 6]; out.scale = r[o + 7];
+    out.restX = this.resultInputs[i * 4]; out.restZ = this.resultInputs[i * 4 + 1];
     return out;
   }
 

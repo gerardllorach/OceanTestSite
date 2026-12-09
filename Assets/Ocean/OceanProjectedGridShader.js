@@ -70,6 +70,8 @@ export const OceanProjectedGridVertShader = /* glsl */ `
   // Grid reprojection
   uniform mat4 u_cameraModelMatrix;
   uniform vec3 u_cameraGridPosition;
+  uniform vec3 u_cameraUserPosition; // Camera the grid was built for
+  uniform float u_horizonDistance;    // Where the rays that miss the sea end (m, ~ the camera's far plane)
   uniform vec2 u_cameraViewportScale;
   uniform vec2 u_gridStep; // Spacing of the grid vertices (mesh units, before the viewport scale)
 
@@ -179,23 +181,19 @@ export const OceanProjectedGridVertShader = /* glsl */ `
     // Project vertex in the XZ plane
     // Calculate intersection between plane and camera ray
     vec3 ray = normalize(worldPosFrontCamera - u_cameraGridPosition);
-    // Ray is not parallel to the horizon
-    float t = -1.0;
-    if (ray.y != 0.0)
-        t = (0.0 - u_cameraGridPosition.y) / ray.y;
-
-    // Intersection point
+    float t = ray.y != 0.0 ? (0.0 - u_cameraGridPosition.y) / ray.y : -1.0;
     vec3 intersectionPoint = u_cameraGridPosition + ray * t;
 
-    // HACK -> if cameraForward is opposite from ray direction, move intersection point on the opposite side
-    // TODO: this method assumes that the camera is close to the center 0,0,0
-    // Extract forward vector from camera
-    mat3 orientationMatrix = mat3(u_cameraModelMatrix);
-    vec3 forwardCameraVector = -orientationMatrix[2];
-    vec3 ray2 = intersectionPoint - u_cameraGridPosition;
-    float dotResult = dot(forwardCameraVector, ray2);
-    if (dotResult < 0.0)
-        intersectionPoint = intersectionPoint * -1.0;
+    // A ray that does not meet the sea in front of the camera (at or above the horizon; below it when the camera is
+    // under the water) goes to the horizon, in its own horizontal direction, from the camera the grid was built for.
+    // This replaces a mirror of the point through the origin: it only worked with the camera near (0, 0) (objects
+    // that drift take the camera far away), it folded the grid back over the visible sea (drawn twice), and a ray
+    // parallel to the sea kept the camera's height (a strip of sea in the sky)
+    if (t <= 0.0) {
+      vec2 h = ray.xz;
+      if (dot(h, h) < 1e-12) h = -vec2(u_cameraModelMatrix[2].x, u_cameraModelMatrix[2].z); // Straight up / down: forward
+      intersectionPoint = vec3(u_cameraUserPosition.x, 0.0, u_cameraUserPosition.z) + vec3(normalize(h), 0.0).xzy * u_horizonDistance;
+    }
     return intersectionPoint;
   }
 

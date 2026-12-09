@@ -42,6 +42,7 @@ window.digitalTwin = Vue.reactive({
   loading: false, error: '',
   Hm0: undefined, waveTime: null,  // m, null on land; time of the CMEMS field
   wind: null,                      // {speed (m/s), dir (from, deg), time}
+  depth: undefined,                // {depth (m), source} from EMODnet Bathymetry; null on land or unknown
   applied: null,                   // What was set in Quick (see DigitalTwinPanel.applyToSimulation)
 });
 

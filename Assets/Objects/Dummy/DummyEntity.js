@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ObjectEntity, OBJECTS_PATH } from '/OceanTestSite/Assets/Objects/ObjectEntity.js';
 import { Ragdoll, BONE_MAP, restPositionsFromBones } from '/OceanTestSite/Assets/Objects/Dummy/Ragdoll.js';
+import { driftVelocity } from '/OceanTestSite/Assets/Objects/Drift.js';
 
 // WATER RESCUE DUMMY (Environment > Objects): a low-poly mannequin in an orange coverall (like the Ruth Lee dummies),
 // RescueDummy.glb (built by buildDummy.py: 3.3k triangles, 17 bones, ~240 KB), floating as a ragdoll (Ragdoll.js).
@@ -9,9 +10,15 @@ import { Ragdoll, BONE_MAP, restPositionsFromBones } from '/OceanTestSite/Assets
 // The surface is sampled under each particle of the ragdoll (Eulerian probes, so that a limb on a crest is lifted and
 // one in a trough sinks), and at the anchor (Lagrangian: the orbital motion of the water, which drags the body).
 //
-// options: {state: 'alive' | 'deceased', lifeJacket (shown), heading (rad: where the head points), lowOnly, onStatus}
+// It drifts (Drift.js): Stokes drift near the surface and a leeway of ~1% of the 10 m wind (person in water,
+// Allen & Plourde 1999), and the breakers throw it forward.
+//
+// options: {state: 'alive' | 'deceased', lifeJacket (shown), heading (rad: where the head points), drifting, lowOnly,
+//   onStatus}
 
 export const DUMMY_HEIGHT = 1.78;
+// Effective depth (m) for the Stokes drift and leeway (fraction of U10) of each state
+const DRIFT = { alive: { depth: 0.3, leeway: 0.011 }, deceased: { depth: 0.2, leeway: 0.010 } };
 const PROBE_FOOTPRINT = 0.3;
 
 class DummyEntity extends ObjectEntity {
@@ -24,7 +31,10 @@ class DummyEntity extends ObjectEntity {
     this.particleProbes = [];
     this.water = { vx: 0, vz: 0 };
     this.lastAnchor = null;
-    this.surge = new THREE.Vector2(); this.vSurge = new THREE.Vector2();
+    this.vSurge = new THREE.Vector2();
+    this.drifting = options.drifting !== false;
+    this.drift = { x: 0, z: 0 };
+    this.D = { x: 0, z: 0 }; // Displacement of the anchor's surface particle
     this.loadModels(null, OBJECTS_PATH + 'Dummy/RescueDummy.glb', gltf => this.prepareModel(gltf));
   }
 
@@ -104,13 +114,14 @@ class DummyEntity extends ObjectEntity {
     if (ctx.fresh && this.lastVersion !== probe.resultVersion && this.anchorProbe >= 0 && this.anchorProbe < probe.resultCount) {
       this.lastVersion = probe.resultVersion;
       const a = probe.get(this.anchorProbe, this._a || (this._a = {}));
-      // Velocity of the water at the anchor (Lagrangian particle)
+      // Orbital velocity of the water at the anchor (its Lagrangian particle: displacement from its rest position)
+      const Dx = a.x - a.restX, Dz = a.z - a.restZ;
       if (this.lastAnchor && probe.resultTime > this.lastAnchor.time) {
         const span = probe.resultTime - this.lastAnchor.time;
-        this.water.vx = (a.x - this.lastAnchor.x) / span;
-        this.water.vz = (a.z - this.lastAnchor.z) / span;
+        this.orbit = { vx: (Dx - this.lastAnchor.x) / span, vz: (Dz - this.lastAnchor.z) / span };
       }
-      this.lastAnchor = { x: a.x, z: a.z, time: probe.resultTime };
+      this.lastAnchor = { x: Dx, z: Dz, time: probe.resultTime };
+      this.D.x = Dx; this.D.z = Dz;
       this.breaking = a.breaking;
       this.breakerSpeed = Math.sqrt(9.8 * ctx.lambda0 * Math.pow(2, 3 * a.scale) / (2 * Math.PI));
       const s = this._s || (this._s = {});
@@ -131,12 +142,23 @@ class DummyEntity extends ObjectEntity {
       }
     }
     if (!this.placed) return;
-    // Held around the anchor: the Lagrangian position of the anchor plus a surge from the breakers, like the floating
-    // bodies (FloatingBody.js), here as a target for the body's centre
+    // Drift: the anchor moves with the Stokes drift and the leeway, and with the push of the breakers (slowed down by
+    // the water, not undone). Not drifting: the body is held around its anchor
+    const step = Math.min(Math.max(dt, 0), 0.1);
+    if (this.drifting && ctx.stokes) driftVelocity(ctx.stokes, ctx.wind, DRIFT[this.state], this.drift);
+    else { this.drift.x = this.drift.z = 0; }
+    const brk = this.breaking || 0, push = brk * (this.breakerSpeed || 0);
+    for (const [c, d, w] of [['x', ctx.seaDirection.x, 'x'], ['y', ctx.seaDirection.y, 'z']]) {
+      this.vSurge[c] += (brk / 0.8 * (push * d - this.vSurge[c]) - this.vSurge[c] / 2.5) * step;
+      if (this.drifting) this.anchor[c] += (this.drift[w] + this.vSurge[c]) * step;
+    }
+    // The body's centre is held at the anchor's surface particle; the water moves with its orbit and the drift
     const target = this._t || (this._t = { x: 0, z: 0 });
-    const lag = this.lastAnchor || { x: this.anchor.x, z: this.anchor.y };
-    target.x = lag.x; target.z = lag.z;
-    r.step(dt, this.water, target, this.breaking || 0, this.breakerSpeed || 0, ctx.seaDirection);
+    target.x = this.anchor.x + this.D.x; target.z = this.anchor.y + this.D.z;
+    const orbit = this.orbit || { vx: 0, vz: 0 };
+    this.water.vx = orbit.vx + this.drift.x + (this.drifting ? this.vSurge.x : 0);
+    this.water.vz = orbit.vz + this.drift.z + (this.drifting ? this.vSurge.y : 0);
+    r.step(dt, this.water, target, brk, this.breakerSpeed || 0, ctx.seaDirection);
     this.poseBones();
     this.root.visible = true;
   }
@@ -163,10 +185,25 @@ class DummyEntity extends ObjectEntity {
     this.root.updateMatrixWorld(true);
   }
 
+  canDrift() { return true; }
+  setDrifting(drifting) { this.drifting = drifting; }
+  resetPosition() {
+    this.anchor.set(0, 0);
+    this.vSurge.set(0, 0);
+    if (this.ragdoll) { this.ragdoll.reset(0, 0, this.options.heading || 0); this.placed = false; }
+  }
+  followPoint(out) {
+    if (!this.placed) return null;
+    return out.set(this.anchor.x, 0, this.anchor.y);
+  }
+
   getState() {
     if (!this.placed) return {};
     const s = this.ragdoll.getState();
-    return { faceClearance: s.faceClearance, faceUp: s.faceUp, breaking: s.breaking };
+    const st = { faceClearance: s.faceClearance, faceUp: s.faceUp, breaking: s.breaking, x: this.anchor.x, z: this.anchor.y };
+    if (this.drifting) Object.assign(st, { drift: Math.hypot(this.drift.x, this.drift.z), stokes: this.drift.stokes,
+      leeway: this.drift.leeway, driftDir: Math.atan2(this.drift.x, -this.drift.z) * 180 / Math.PI });
+    return st;
   }
 }
 

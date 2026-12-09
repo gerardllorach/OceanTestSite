@@ -107,6 +107,10 @@
       <div class="sources">
         Waves: Copernicus Marine, global analysis and forecast<template v-if="twin.waveTime">, {{ fmtTime(twin.waveTime) }}</template>.
         Wind: Open-Meteo<template v-if="twin.wind">, {{ fmtTime(twin.wind.time) }}</template>.
+        Depth: <a href="https://emodnet.ec.europa.eu/en/bathymetry" target="_blank" rel="noopener noreferrer">EMODnet
+        Bathymetry</a><template v-if="twin.depth">, {{ Math.round(twin.depth.depth) }} m<template
+        v-if="twin.depth.source"> ({{ twin.depth.source }})</template></template><template
+        v-else-if="twin.depth === null"> (no depth here: deep water assumed)</template>.
       </div>
     </div>
 
@@ -200,7 +204,9 @@ export default {
       return Math.abs(s.windSpeed - w.speed) > 0.1 || dDir > 1;
     },
     modelTitle() {
-      return { pm: 'Pierson–Moskowitz', jonswap: 'JONSWAP', tma: 'TMA', elfouhaily: 'Elfouhaily' }[this.twin.applied?.model] || '';
+      const a = this.twin.applied;
+      if (a && a.model == 'tma') return 'TMA (' + a.depthM + ' m deep)';
+      return { pm: 'Pierson–Moskowitz', jonswap: 'JONSWAP', tma: 'TMA', elfouhaily: 'Elfouhaily' }[a?.model] || '';
     },
     // No wave data, and not in a sea of Natural Earth: land (or ice), near the closest sea if there is one
     onLand() { return this.twin.Hm0 === null && !this.twin.namesExact; },
@@ -225,10 +231,11 @@ export default {
     pick: async function (lat, lon) {
       const RW = window.DigitalTwinData, twin = this.twin;
       const id = this.requestId = (this.requestId || 0) + 1;
-      Object.assign(twin, { lat, lon, names: [], namesExact: false, loading: true, error: '', Hm0: undefined, waveTime: null, wind: null, applied: null });
+      Object.assign(twin, { lat, lon, names: [], namesExact: false, loading: true, error: '', Hm0: undefined, waveTime: null, wind: null, depth: undefined, applied: null });
       this.globe.setPicked(lat, lon);
 
-      const [names, waves, wind] = await Promise.allSettled([RW.seaNamesAt(lat, lon), RW.fetchWaveHeight(lat, lon), RW.fetchWind(lat, lon)]);
+      const [names, waves, wind, depth] = await Promise.allSettled([RW.seaNamesAt(lat, lon), RW.fetchWaveHeight(lat, lon),
+        RW.fetchWind(lat, lon), RW.fetchDepth(lat, lon)]);
       if (id != this.requestId) return; // Another place was clicked meanwhile
       twin.loading = false;
       if (names.status == 'fulfilled') Object.assign(twin, { names: names.value.names, namesExact: names.value.exact });
@@ -237,6 +244,9 @@ export default {
       window.eventBus.emit('DigitalTwinPanel_locationPicked', { lat, lon, name: (twin.names && twin.names[0]) || '' });
       if (wind.status == 'fulfilled') twin.wind = wind.value;
       else console.error(wind.reason);
+      // Water depth (EMODnet Bathymetry): the sea is a TMA spectrum for it. Unknown: deep water (JONSWAP)
+      twin.depth = depth.status == 'fulfilled' ? depth.value : null;
+      if (depth.status == 'rejected') console.warn('No depth for this place', depth.reason);
       if (waves.status == 'fulfilled') Object.assign(twin, { Hm0: waves.value.Hm0, waveTime: waves.value.time });
       else { console.error(waves.reason); twin.Hm0 = null; }
 
@@ -257,13 +267,20 @@ export default {
       const windSpeed = Math.round(Math.min(WIND_MAX, twin.wind.speed) * 10) / 10;
       const windDir = Math.round(twin.wind.dir) % 360;
       const next = { ...st, enabled: true, driver: 'wind', windSpeed, windDir };
+      // TMA (JONSWAP in water of this depth) by default; a Pierson-Moskowitz or Elfouhaily sea chosen in
+      // Physics-based stays
+      if (st.model == 'jonswap' || st.model == 'tma') {
+        const depth = twin.depth && twin.depth.depth;
+        next.model = depth ? 'tma' : 'jonswap';
+        if (depth) next.depthM = Math.max(1, Math.round(depth));
+      }
       const fetchy = DT.hasFetch(next) && windSpeed > 0;
       const fetchKm = fetchy ? DT.fetchForHm0(next, twin.Hm0) : st.fetchKm;
-      Object.assign(st, { enabled: true, driver: 'wind', windSpeed, windDir, fetchKm });
+      Object.assign(st, { enabled: true, driver: 'wind', windSpeed, windDir, fetchKm, model: next.model, depthM: next.depthM });
       DT.apply(st);
 
       const simHm0 = DT.windSeaOf(st).Hm0;
-      twin.applied = { windSpeed, windDir, fetchKm, fetchy, model: st.model, simHm0,
+      twin.applied = { windSpeed, windDir, fetchKm, fetchy, model: st.model, depthM: st.depthM, simHm0,
         note: this.noteFor(twin.Hm0, simHm0, twin.wind.speed, fetchy) };
     },
     // Why the simulated sea is not the measured one, or ''

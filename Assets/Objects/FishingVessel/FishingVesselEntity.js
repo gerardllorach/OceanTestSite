@@ -1,7 +1,7 @@
 import { FloatingObjectEntity } from '/OceanTestSite/Assets/Objects/ObjectEntity.js';
 
 // FISHING VESSEL (Environment > Objects): a 20 m trawler, drifting with its engine stopped (no forward speed), at the
-// heading set in the panel.
+// heading set in the panel (it does not turn to the wind).
 //
 // Model: "Salt-Beaten Fishing Trawler (Game-Ready)" by Moon Moon, CC-BY-4.0 (see
 // ../salt-beaten_fishing_trawler_game-ready/license.txt). It is modelled 0.741 units long (bow towards +z); scaled to
@@ -25,6 +25,9 @@ export const VESSEL_TYPE = {
     heavePeriod: 3.2, heaveDamping: 0.35, pitchPeriod: 3.5, rollPeriod: 7, tiltDamping: 0.12, tiltFollow: 1,
     surgeTime: 8, maxSurge: 2, sink: 0.6, kick: 0.15,
   },
+  // Drifting with the engine stopped: Stokes drift at about half its draft, leeway ~3.5% of the 10 m wind (order of
+  // the fishing vessels of the leeway tables, Allen & Plourde 1999; it depends a lot on the superstructure)
+  drift: { depth: 0.85, leeway: 0.035 },
 };
 
 class FishingVesselEntity extends FloatingObjectEntity {

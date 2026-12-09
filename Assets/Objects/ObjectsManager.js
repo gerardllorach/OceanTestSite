@@ -4,8 +4,10 @@ import { BuoyEntity, BUOY_TYPES } from '/OceanTestSite/Assets/Objects/BuoysAndDr
 import { DrifterEntity, DRIFTER_TYPES } from '/OceanTestSite/Assets/Objects/BuoysAndDrifters/DrifterEntity.js';
 import { FishingVesselEntity, VESSEL_TYPE } from '/OceanTestSite/Assets/Objects/FishingVessel/FishingVesselEntity.js';
 import { DummyEntity, DUMMY_HEIGHT } from '/OceanTestSite/Assets/Objects/Dummy/DummyEntity.js';
+import { stokesDriftOf, windOf } from '/OceanTestSite/Assets/Objects/Drift.js';
 
-// OBJECT IN THE SEA (Environment > Objects): one at a time, at the centre of the scene (0, 0).
+// OBJECT IN THE SEA (Environment > Objects): one at a time, placed at the centre of the scene (0, 0). Moored buoys stay
+// there; drifters, the vessel and the dummy drift away (Drift.js) unless drifting is turned off.
 //
 // Each frame: the object reads the surface sampled for it (WaveProbe.js), moves (FloatingBody.js / Ragdoll.js), then
 // asks for the surface it will need next. The ruler is static.
@@ -15,23 +17,34 @@ import { DummyEntity, DUMMY_HEIGHT } from '/OceanTestSite/Assets/Objects/Dummy/D
 
 const fmt = (x, digits = 2) => (Math.round(x * 10 ** digits) / 10 ** digits).toString();
 
-// Catalog shown in the panel: {id, group, label, detail}
+// Camera framing of each object (SceneManager.frameObject): distance (m) and height of the point looked at (m)
+const VIEWS = {
+  none: { distance: 7.5, height: 0.5 }, ruler: { distance: 16, height: 1 },
+  'buoy:msm': { distance: 11, height: 1.6 }, 'buoy:emsToroidal': { distance: 8, height: 0.8 },
+  'buoy:somorrostro': { distance: 6.5, height: 0.8 }, 'buoy:poemSola': { distance: 8, height: 1 },
+  'drifter:code': { distance: 4, height: 0.1 }, 'drifter:stokes': { distance: 2.5, height: 0 },
+  'drifter:argo': { distance: 3.5, height: 0.4 }, 'drifter:svp': { distance: 3, height: 0 },
+  vessel: { distance: 38, height: 2 }, dummy: { distance: 4.5, height: 0 },
+};
+
+// Catalog shown in the panel: {id, group, label, detail, view, drifts (by default)}
 export const OBJECT_CATALOG = [
   { id: 'none', group: 'Reference', label: 'None', detail: 'An empty sea' },
   { id: 'ruler', group: 'Reference', label: 'Ruler', detail: '10 m pole, static at (0, 0)' },
   ...Object.entries(BUOY_TYPES).map(([key, t]) => ({ id: 'buoy:' + key, group: 'Buoys', label: t.label,
-    detail: 'hull diameter ' + fmt(t.hullDiameter) + ' m' })),
+    detail: 'hull diameter ' + fmt(t.hullDiameter) + ' m, moored' })),
   ...Object.entries(DRIFTER_TYPES).map(([key, t]) => ({ id: 'drifter:' + key, group: 'Drifters', label: t.label,
-    detail: t.sizeLabel + ' ' + fmt(t.size) + ' m' })),
-  { id: 'vessel', group: 'Vessels', label: VESSEL_TYPE.label, detail: 'length ' + VESSEL_TYPE.length + ' m' },
-  { id: 'dummy', group: 'People', label: 'Rescue dummy', detail: fmt(DUMMY_HEIGHT) + ' m, with life jacket' },
-];
+    detail: t.sizeLabel + ' ' + fmt(t.size) + ' m', drifts: true })),
+  { id: 'vessel', group: 'Vessels', label: VESSEL_TYPE.label, detail: 'length ' + VESSEL_TYPE.length + ' m', drifts: true },
+  { id: 'dummy', group: 'People', label: 'Rescue dummy', detail: fmt(DUMMY_HEIGHT) + ' m, with life jacket', drifts: true },
+].map(o => ({ ...o, view: VIEWS[o.id] }));
 
 export const DEFAULT_OBJECT_SETTINGS = {
   id: 'ruler',
   heading: 0,          // deg, clockwise from north: where the bow (vessel) or the head (dummy) points
   dummyState: 'alive', // 'alive': face up with a life jacket; 'deceased': face down
   lifeJacket: true,
+  drifting: true,      // Drifters, vessel and dummy drift (moored buoys never do)
 };
 
 class ObjectsManager {
@@ -70,8 +83,29 @@ class ObjectsManager {
     } else if (this.entity) {
       if (s.heading != before.heading) this.entity.setHeading(s.heading * Math.PI / 180);
       if (s.lifeJacket != before.lifeJacket && this.entity.setLifeJacket) this.entity.setLifeJacket(s.lifeJacket);
+      if (s.drifting != before.drifting) this.entity.setDrifting(s.drifting);
     }
     this.emit(true);
+  }
+
+  // The object back to the centre of the scene
+  resetPosition() {
+    if (this.entity) this.entity.resetPosition();
+  }
+
+  // Catalog entry of the object shown
+  selected() {
+    return OBJECT_CATALOG.find(o => o.id == this.settings.id) || OBJECT_CATALOG[0];
+  }
+
+  // Whether the object drifts now
+  drifts() {
+    return !!(this.entity && this.entity.canDrift() && this.settings.drifting);
+  }
+
+  // World point a camera following the object looks at (out: Vector3), or null
+  followPoint(out) {
+    return this.entity ? this.entity.followPoint(out) : null;
   }
 
   create() {
@@ -81,7 +115,7 @@ class ObjectsManager {
     this.status = { lod: 'none' };
     const s = this.settings, [kind, type] = s.id.split(':');
     const options = { type, lowOnly: this.lowOnly, heading: s.heading * Math.PI / 180, state: s.dummyState,
-      lifeJacket: s.lifeJacket, onStatus: status => { this.status = status; this.emit(true); } };
+      lifeJacket: s.lifeJacket, drifting: s.drifting, onStatus: status => { this.status = status; this.emit(true); } };
     const classes = { ruler: RulerEntity, buoy: BuoyEntity, drifter: DrifterEntity, vessel: FishingVesselEntity, dummy: DummyEntity };
     if (classes[kind]) this.entity = new classes[kind](this.scene, options);
     if (this.entity && !this.visible) this.entity.root.visible = false;
@@ -118,6 +152,20 @@ class ObjectsManager {
     ctx.time = this.ocean.time;
     ctx.seaDirection = u.u_seaDirection.value;
     ctx.lambda0 = u.u_foamLambda0.value;
+    // Stokes drift profile and wind (Drift.js), once a second (the sea rarely changes)
+    if (!this.metoceanTime || performance.now() - this.metoceanTime > 1000) {
+      this.metoceanTime = performance.now();
+      try {
+        ctx.stokes = stokesDriftOf(this.ocean);
+        ctx.wind = windOf(this.ocean);
+        const sea = this.ocean.getFFTSea() || this.ocean.getSea();
+        const Tp = sea && sea.settings && sea.settings.Tp > 0 ? sea.settings.Tp : 8;
+        ctx.peakK = (2 * Math.PI / Tp) ** 2 / 9.8;
+      } catch (e) {
+        console.warn('Objects: no drift', e);
+        ctx.stokes = null; ctx.wind = { speed: 0, x: 0, z: 0 }; ctx.peakK = 0.06;
+      }
+    }
     e.update(dt, ctx);
     if (!this.visible) e.root.visible = false;
     // Surface for the next frame
@@ -129,7 +177,7 @@ class ObjectsManager {
 
   getState() {
     return { settings: this.getSettings(), status: { ...this.status }, state: this.entity ? this.entity.getState() : {},
-      gpu: this.probe.usesGPU() };
+      gpu: this.probe.usesGPU(), canDrift: !!(this.entity && this.entity.canDrift()) };
   }
 
   // Listeners: ObjectsPanel. At most ~4 times a second unless forced

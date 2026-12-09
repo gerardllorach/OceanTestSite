@@ -204,6 +204,8 @@ class OceanEntity {
         // Projected grid parameters
         u_cameraModelMatrix: {value: this.gridEntity.cameraGrid.matrix},
         u_cameraGridPosition: {value: this.gridEntity.cameraGrid.position},
+        u_cameraUserPosition: {value: new THREE.Vector3()}, // Camera the grid was built for (OceanGrid.updateUniforms)
+        u_horizonDistance: {value: 1900},                    // Rays that miss the sea end there (OceanGrid.updateUniforms)
         u_cameraViewportScale: {value: new THREE.Vector2(1, 1)},
         // Special parameters for recording frames
         u_grayscale: {value: false},

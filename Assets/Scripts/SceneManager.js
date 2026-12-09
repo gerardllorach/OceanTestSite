@@ -371,9 +371,24 @@ class SceneManager{
     this.ocean.setDebugView(view);
   }
 
-  // OBJECTS (Assets/Objects/ObjectsManager.js): {id, heading, dummyState, lifeJacket}
+  // OBJECTS (Assets/Objects/ObjectsManager.js): {id, heading, dummyState, lifeJacket, drifting}
+  // A new object: the camera goes back to the centre and frames it; it follows the object if the object drifts
   setObjectSettings = function(settings){
+    const before = this.objects.getSettings();
     this.objects.setSettings(settings);
+    const after = this.objects.getSettings();
+    if (after.id != before.id || (after.id == 'dummy' && after.dummyState != before.dummyState)) {
+      this.frameObject();
+      this.setFollow(this.objects.drifts());
+    } else if (after.drifting && !before.drifting && this.objects.drifts()) {
+      this.setFollow(true);
+    }
+    this.emitFollow();
+  }
+  // The object back to the centre (and the camera with it)
+  resetObjectPosition = function(){
+    this.objects.resetPosition();
+    this.frameObject();
   }
   // {settings, status, state}
   getObjectState = function(){
@@ -535,9 +550,8 @@ class SceneManager{
     // Export json
     this.exportOceanParamsJSON();
 
-    // Restore N and S letters
-    this.Ntext.textObj.visible = true;
-    this.Stext.textObj.visible = true;
+    // Restore N and S letters (as the user had them)
+    this.setCompassLetters(this.lettersVisible);
     // Restore the object
     this.objects.setVisible(true);
     this.objects.setRecording(false);
@@ -590,6 +604,96 @@ class SceneManager{
     link.download = 'surfaceRipples.json';
     link.href = window.URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'text/json' }));
     link.click();
+  }
+
+  // N and S letters on the sea
+  lettersVisible = true;
+  setCompassLetters = function(visible){
+    this.lettersVisible = !!visible;
+    [this.Ntext, this.Stext].forEach(t => { if (t && t.textObj) t.textObj.visible = this.lettersVisible; });
+  }
+
+
+  // CAMERA TRANSITIONS AND FOLLOWING THE OBJECT
+  // Transition of the free camera: {from: {position, target}, to: {position, target}, start (ms), duration (ms)}
+  flight = null;
+  FLIGHT_MS = 600; // At most 0.7 s
+  // Follow: the free camera moves with the object (its drift, not the bobbing of the waves). Orbiting and zooming
+  // keep it; moving the centre of the view (pan, or the centre button) stops it
+  follow = false;
+  followLast = null;      // Last point followed
+  followTarget = null;    // Where the orbit target was left after the last follow step (a pan moves it)
+
+  // Fly the free camera to the centre of the scene and frame the object: same compass direction, distance and height
+  // of the object (ObjectsManager VIEWS), from ~22° above the horizon
+  frameObject = function(){
+    const view = this.objects.selected().view || { distance: 7.5, height: 0.5 };
+    const target = new THREE.Vector3(0, view.height, 0);
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    offset.y = 0;
+    if (offset.lengthSq() < 1e-6) offset.set(1, 0, 1);
+    offset.normalize();
+    const elevation = 22 * Math.PI / 180;
+    const position = offset.multiplyScalar(view.distance * Math.cos(elevation)).add(target);
+    position.y = target.y + view.distance * Math.sin(elevation);
+    this.flyTo(position, target);
+  }
+
+  flyTo = function(position, target){
+    if (this.selectedCameraName != 'F') this.changeCamera('F');
+    this.flight = { from: { position: this.camera.position.clone(), target: this.controls.target.clone() },
+      to: { position: position.clone(), target: target.clone() }, start: performance.now(), duration: this.FLIGHT_MS };
+  }
+
+  setFollow = function(on){
+    const id = this.objects.selected().id;
+    this.follow = !!on && id != 'none' && id != 'ruler';
+    this.followLast = null;
+    this.followTarget = null;
+    this.emitFollow();
+  }
+
+  // Listeners: the follow button (SidePanel). available: there is an object that floats
+  emitFollow = function(){
+    const id = this.objects.selected().id;
+    if (window.eventBus) window.eventBus.emit('SceneManager_followChanged', { active: this.follow, available: id != 'none' && id != 'ruler' });
+  }
+
+  // Each frame, before rendering
+  updateCamera = function(){
+    const controls = this.controls, camera = this.camera;
+    if (this.flight) {
+      const f = this.flight;
+      const t = Math.min(1, (performance.now() - f.start) / f.duration);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // Ease in and out
+      // While following, the destination moves with the object
+      const p = this.follow && this.objects.followPoint(this._fp || (this._fp = new THREE.Vector3()));
+      const shift = p ? new THREE.Vector3(p.x, 0, p.z) : new THREE.Vector3();
+      camera.position.lerpVectors(f.from.position, f.to.position.clone().add(shift), e);
+      controls.target.lerpVectors(f.from.target, f.to.target.clone().add(shift), e);
+      if (t >= 1) { this.flight = null; this.followLast = p ? p.clone() : null; this.followTarget = controls.target.clone(); }
+      return;
+    }
+    if (!this.follow) return;
+    // The user moved the centre of the view: stop following
+    if (this.followTarget && controls.target.distanceTo(this.followTarget) > 1e-3) {
+      this.setFollow(false);
+      return;
+    }
+    const p = this.objects.followPoint(this._fp || (this._fp = new THREE.Vector3()));
+    if (!p) return;
+    if (this.followLast) {
+      const dx = p.x - this.followLast.x, dz = p.z - this.followLast.z;
+      camera.position.x += dx; camera.position.z += dz;
+      controls.target.x += dx; controls.target.z += dz;
+    } else {
+      // Start: centre the view on the object, keeping the camera's angle and distance
+      const offset = camera.position.clone().sub(controls.target);
+      controls.target.x = p.x; controls.target.z = p.z;
+      camera.position.copy(controls.target).add(offset);
+    }
+    this.followLast = (this.followLast || new THREE.Vector3()).copy(p);
+    this.followTarget = (this.followTarget || new THREE.Vector3()).copy(controls.target);
   }
 
   // Camera used to render the view: 'F' (free, orbit controls), 'L' / 'R' (stereo cameras), 'Top' (heights camera)
@@ -786,6 +890,8 @@ class SceneManager{
     // }
 
     this.update(time);
+    // Camera transitions and following the object (after the object moved)
+    this.updateCamera();
 
     this.renderer.render(this.scene, this.selectedCamera);
 

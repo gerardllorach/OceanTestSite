@@ -1,9 +1,13 @@
 <template>
   <div id="objects-panel" class="content">
 
-    <p>An object at the centre of the scene (0, 0). It floats on the waves: it rises and tilts with the surface under its
-      hull, follows the orbital motion of the water, and a breaking crest pushes it forward and down. It stays around
-      the centre (no drift yet). The ruler is fixed, as a scale.</p>
+    <p>An object placed at the centre of the scene (0, 0). It floats on the waves: it rises and tilts with the surface
+      under its hull, follows the orbital motion of the water, and a breaking crest pushes it forward and down. Moored
+      buoys stay at the centre; drifters, the vessel and the dummy drift with the waves (Stokes drift) and the wind
+      (leeway), and the camera follows them. The ruler is fixed, as a scale.</p>
+
+    <label class="check"><input type="checkbox" :checked="letters" @change="setLetters($event.target.checked)">
+      Show the N and S letters on the sea</label>
 
     <!-- OPTIONS OF THE SELECTED OBJECT -->
     <div v-if="settings.id != 'none' && settings.id != 'ruler'" class="container-vertical options">
@@ -39,7 +43,7 @@
         <div>Model: <b>{{ lodText }}</b></div>
         <template v-if="state.heave !== undefined">
           <div>Heave <b>{{ fmt(state.heave) }} m</b>, pitch <b>{{ fmt(state.pitch, 1) }}°</b>, roll <b>{{ fmt(state.roll, 1) }}°</b></div>
-          <div>Pushed by breakers: <b>{{ fmt(state.surge) }} m</b> from the centre</div>
+          <div v-if="!settings.drifting || !canDrift">Pushed by breakers: <b>{{ fmt(state.surge) }} m</b> from its place</div>
         </template>
         <template v-if="state.faceClearance !== undefined">
           <div>Face <b>{{ fmt(Math.abs(state.faceClearance)) }} m</b> {{ state.faceClearance >= 0 ? 'above' : 'below' }} the surface,
@@ -48,6 +52,22 @@
         <div v-if="state.breaking !== undefined">Breaking on it: <b>{{ Math.round(100 * state.breaking) }} %</b></div>
         <div class="muted">Surface sampled on the {{ gpu ? 'GPU (FFT sea)' : 'CPU (Gerstner waves)' }}</div>
       </div>
+
+      <!-- DRIFT -->
+      <template v-if="canDrift">
+        <label class="check"><input type="checkbox" :checked="settings.drifting"
+          @change="change({ drifting: $event.target.checked })"> Drift with the waves and the wind</label>
+        <div v-if="settings.drifting && state.drift !== undefined" class="readouts" aria-live="polite">
+          <div>Drifting <b>{{ fmt(100 * state.drift, 1) }} cm/s</b> towards <b>{{ compass(state.driftDir) }}</b></div>
+          <div class="muted">Stokes drift {{ fmt(100 * state.stokes, 1) }} cm/s at its depth, leeway {{ fmt(100 * state.leeway, 1) }} cm/s</div>
+          <div>{{ fmt(distance, 0) }} m from the centre</div>
+        </div>
+        <div class="buttons-row">
+          <button class="clickable small-button" @click="resetPosition">Back to the centre</button>
+        </div>
+      </template>
+      <p v-else-if="settings.id.startsWith('buoy:')" class="hint left">Moored: the mooring brings it back to its place
+        after a breaker pushes it.</p>
     </div>
     <div v-else-if="settings.id == 'ruler'" class="readouts">
       <div class="muted">Model: {{ lodText }}</div>
@@ -63,11 +83,19 @@
           <span class="card-detail">{{ o.detail }}</span>
         </button>
       </div>
+      <!-- Attribution of the models of this section, when one of them is shown -->
+      <p v-if="ATTRIBUTIONS[group.name] && group.items.some(o => o.id == settings.id)" class="attribution">
+        <template v-if="ATTRIBUTIONS[group.name] == 'dataset'">3D model: {{ DATASET.text }}
+          <a :href="DATASET.url" target="_blank" rel="noopener noreferrer">{{ DATASET.url }}</a></template>
+        <template v-else-if="ATTRIBUTIONS[group.name] == 'trawler'">3D model: "<a :href="TRAWLER.url" target="_blank"
+          rel="noopener noreferrer">Salt-Beaten Fishing Trawler (Game-Ready)</a>" by Moon Moon (Sketchfab), licensed under
+          <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC-BY-4.0</a>.
+          Scaled to 20 m and simplified for the low-poly version.</template>
+        <template v-else>{{ ATTRIBUTIONS[group.name] }}</template>
+      </p>
     </div>
 
-    <p class="footnote">Models are shown low-poly first, then in full (low quality keeps them low-poly). Fishing vessel: "Salt-Beaten Fishing Trawler (Game-Ready)" by Moon Moon
-      (Sketchfab), CC-BY-4.0, scaled to 20 m. Rescue dummy: made for this site, after the Ruth Lee water rescue
-      dummies.</p>
+    <p class="footnote">Models are shown low-poly first, then in full (low quality keeps them low-poly).</p>
   </div>
 </template>
 
@@ -78,6 +106,19 @@
 import Knob from '../Knob.vue';
 
 const LOD_TEXT = { none: '–', loading: 'loading…', low: 'low-poly (full model loading)', high: 'full', error: 'could not load' };
+
+// Attributions of the models, by section of the catalog: 'dataset' (DATASET), 'trawler', or a text
+const DATASET = {
+  text: 'Llorach Tó, G. (2026). 3D oceanographic assets for the web and digital twins (Version 1.0) [Dataset]. ICATMAR, ICM-CSIC.',
+  url: 'https://doi.org/10.5281/zenodo.20664552',
+};
+const TRAWLER = { url: 'https://sketchfab.com/3d-models/salt-beaten-fishing-trawler-game-ready-fd28c35b76754c9386b32aa281a0e238' };
+const ATTRIBUTIONS = {
+  Buoys: 'dataset',
+  Drifters: 'dataset',
+  Vessels: 'trawler',
+  People: 'Rescue dummy: low-poly model made for OceanTestSite (Assets/Objects/Dummy/buildDummy.py), after the Ruth Lee water rescue dummies.',
+};
 
 export default {
   name: "ObjectsPanel",
@@ -98,7 +139,10 @@ export default {
       status: { lod: 'none' },
       state: {},
       gpu: false,
+      canDrift: false,
       seaDirection: null,
+      letters: window.sceneManager ? window.sceneManager.lettersVisible : true,
+      ATTRIBUTIONS, DATASET, TRAWLER,
     };
   },
   computed: {
@@ -122,6 +166,9 @@ export default {
     seaText() {
       return this.seaDirection == null ? '' : this.compass(this.seaDirection);
     },
+    distance() {
+      return this.state.x === undefined ? 0 : Math.hypot(this.state.x, this.state.z);
+    },
   },
   methods: {
     onChanged: function (s) {
@@ -130,12 +177,20 @@ export default {
       this.status = s.status || {};
       this.state = s.state || {};
       this.gpu = s.gpu;
+      this.canDrift = !!s.canDrift;
       const sea = window.sceneManager && window.sceneManager.getFFTSea && window.sceneManager.getFFTSea();
       const u = window.sceneManager && window.sceneManager.ocean.oceanTile.material.uniforms.u_seaDirection.value;
       this.seaDirection = sea && u ? ((Math.atan2(u.x, -u.y) * 180 / Math.PI) + 360) % 360 : null;
     },
     select: function (id) {
       this.change({ id });
+    },
+    setLetters: function (visible) {
+      this.letters = visible;
+      window.eventBus.emit('ObjectsPanel_lettersChanged', visible);
+    },
+    resetPosition: function () {
+      window.eventBus.emit('ObjectsPanel_resetPosition');
     },
     change: function (partial) {
       Object.assign(this.settings, partial);
@@ -267,6 +322,22 @@ export default {
 
 .muted {
   color: #3d3c39;
+}
+
+.attribution {
+  margin: 0;
+  font-size: x-small;
+  color: #1d2b3a;
+  overflow-wrap: anywhere;
+}
+
+.buttons-row {
+  display: flex;
+  gap: 8px;
+}
+
+.small-button {
+  padding: 4px 14px;
 }
 
 .footnote {
