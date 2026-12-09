@@ -99,6 +99,17 @@ export default {
     window.eventBus.on('RenderStereoPanel_camConfigChanged', el => {
       this.sceneManager.recorder.setStereoCamerasPosRot(el);
     });
+    // Camera helpers: shown only while their export panel is open
+    window.eventBus.on('RenderStereoPanel_visibility', (visible) => {
+      this.sceneManager.recorder.setHelpersVisible('stereo', visible);
+    });
+    window.eventBus.on('RenderHeightPanel_visibility', (visible) => {
+      this.sceneManager.recorder.setHelpersVisible('top', visible);
+    });
+    // ***** OBJECTS PANEL *****
+    window.eventBus.on('ObjectsPanel_changed', (settings) => {
+      this.sceneManager.setObjectSettings(settings);
+    });
     // ***** RECORD HEIGHT PANEL *****
     window.eventBus.on('RenderHeightPanel_coverageChange', (coverage) => {
       this.sceneManager.recorder.changeCoverage(coverage);

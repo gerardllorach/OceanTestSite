@@ -75,6 +75,7 @@ import SeaStateAnalysisPanel from './Panels/SeaStateAnalysisPanel.vue';
 import RenderStereoPanel from './Panels/RenderStereoPanel.vue';
 import RenderHeightPanel from './Panels/RenderHeightPanel.vue';
 import EnvironmentPanel from './Panels/EnvironmentPanel.vue';
+import ObjectsPanel from './Panels/ObjectsPanel.vue';
 import QualityPanel from './Panels/QualityPanel.vue';
 import GraphicsBasedPanel from './Panels/GraphicsBasedPanel.vue';
 import PhysicsBasedPanel from './Panels/PhysicsBasedPanel.vue';
@@ -134,7 +135,7 @@ export default {
           id: 'environment', title: 'Environment', icon: '\uf185',
           children: [
             { title: 'Sky & light', component: 'environment' },
-            { title: 'Objects', unavailable: true },
+            { title: 'Objects', icon: '\uf1b2', component: 'objects' },
             { title: 'Colors', unavailable: true },
           ]
         },
@@ -317,6 +318,7 @@ export default {
     'render-heights': RenderHeightPanel,
     'render-stereo': RenderStereoPanel,
     'environment': EnvironmentPanel,
+    'objects': ObjectsPanel,
     'quality': QualityPanel,
     'graphics-based': GraphicsBasedPanel,
     'physics-based': PhysicsBasedPanel,

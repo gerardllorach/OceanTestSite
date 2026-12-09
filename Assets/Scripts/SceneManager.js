@@ -13,7 +13,7 @@ import * as Quality from '/OceanTestSite/Assets/Ocean/Quality.js';
 
 import { TextMeshEntity } from '/OceanTestSite/Assets/TextMesh/TextMeshEntity.js';
 
-import { RulerEntity } from '/OceanTestSite/Assets/Ruler/RulerEntity.js';
+import { ObjectsManager } from '/OceanTestSite/Assets/Objects/ObjectsManager.js';
 
 import { Recorder } from './Recorder.js';
 
@@ -144,7 +144,9 @@ class SceneManager{
     });
 
 
-    this.ruler = new RulerEntity(scene);
+    // Object in the sea (Environment > Objects): the ruler, a buoy, a drifter, a vessel or a rescue dummy, floating on
+    // the waves (Assets/Objects)
+    this.objects = new ObjectsManager(scene, renderer, this.ocean, { lowOnly: this.ocean.getQuality().name == 'low' });
 
 
 
@@ -312,6 +314,7 @@ class SceneManager{
   // RENDERING QUALITY: 'low', 'medium' or 'high' (see Assets/Ocean/Quality.js), remembered in this browser
   setQuality = function(name){
     this.ocean.setQuality(name);
+    this.objects.setQuality(name);
     if (Quality.QUALITY_PRESETS[name]) this.sky.setQuality(name, Quality.QUALITY_PRESETS[name].skyCubeSize);
     Quality.saveQuality(name);
   }
@@ -368,6 +371,18 @@ class SceneManager{
     this.ocean.setDebugView(view);
   }
 
+  // OBJECTS (Assets/Objects/ObjectsManager.js): {id, heading, dummyState, lifeJacket}
+  setObjectSettings = function(settings){
+    this.objects.setSettings(settings);
+  }
+  // {settings, status, state}
+  getObjectState = function(){
+    return this.objects.getState();
+  }
+  getObjectCatalog = function(){
+    return this.objects.getCatalog();
+  }
+
 
 
 
@@ -415,6 +430,8 @@ class SceneManager{
       // The sky does not move during the recording (and its cube is complete)
       this.sky.frozen = true;
       this.sky.flush();
+      // The objects read the surface without waiting for the browser
+      this.objects.setRecording(true);
 
       // Create JSZip
       let zip = new JSZip();
@@ -452,6 +469,7 @@ class SceneManager{
       // Export json
       this.exportOceanParamsJSON();
 
+      this.objects.setRecording(false);
       this.sky.frozen = false;
       this.isRecording = false;
       this.startRender();
@@ -474,8 +492,9 @@ class SceneManager{
     // Hide N and S letters
     this.Ntext.textObj.visible = false;
     this.Stext.textObj.visible = false;
-    // Hide ruler
-    this.ruler.obj.visible = false;
+    // Hide the object (ruler, buoy...): only the sea
+    this.objects.setVisible(false);
+    this.objects.setRecording(true);
     // Keep track of progress
     let currentPercent = 0;
     // Reset timer in ocean entity
@@ -519,8 +538,9 @@ class SceneManager{
     // Restore N and S letters
     this.Ntext.textObj.visible = true;
     this.Stext.textObj.visible = true;
-    // Restore ruler
-    this.ruler.obj.visible = true;
+    // Restore the object
+    this.objects.setVisible(true);
+    this.objects.setRecording(false);
     // Start rendering again
     this.sky.frozen = false;
     this.isRecording = false;
@@ -720,6 +740,8 @@ class SceneManager{
         this.ocean.gridEntity.update(this.ocean.oceanTile, this.selectedCamera);
         this.ocean.update(dt, this.selectedCamera);
 
+        // Objects floating on the new surface
+        if (this.objects) this.objects.update(dt);
       }
     }
 
