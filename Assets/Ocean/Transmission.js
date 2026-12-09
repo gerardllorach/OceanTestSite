@@ -23,13 +23,25 @@ import * as THREE from 'three';
 
 export const OBJECT_LAYER = 1;
 
-// Beam attenuation c and diffuse attenuation Kd of the water (1/m, red, green, blue). Red is absorbed first (the
-// water itself), green and blue are lost by scattering on particles. Kd: Jerlov water types (clear: oceanic I-II,
-// coastal: 3, turbid: 7-9); c: visibility ~20 m, ~5 m and ~1-2 m
+// THE WATER: its inherent optical properties per colour channel (red ~620 nm, green ~550 nm, blue ~470 nm), 1/m:
+// absorption a (pure water, Pope & Fry 1997, plus algae and dissolved organic matter, which absorb the blue: coastal
+// waters turn green, turbid ones brown), scattering by pure water bw (Morel 1974: blue) and by particles bp (grey).
+// Derived: beam attenuation c = a + bw + bp (what is left of an image), diffuse attenuation of the light coming down
+// Kd ~ (a + bb) / 0.8 (bb: backscattering, half of bw and ~1.8 % of bp, Petzold). Visibility ~4 / c: clear oceanic
+// water ~40 m (Jerlov I-II: Kd ~0.03 in the blue), coastal ~7 m, turbid ~2 m
+const A_WATER = [0.30, 0.06, 0.015];
+const B_WATER = [0.0009, 0.0019, 0.0045];
+function water(label, aMore, bp) {
+  const a = A_WATER.map((v, i) => v + aMore[i]);
+  const bb = B_WATER.map((v, i) => 0.5 * v + 0.018 * bp[i]);
+  return { label, a, bw: B_WATER, bp,
+    absorption: a.map((v, i) => v + B_WATER[i] + bp[i]), // c (named as before: the attenuation of the image)
+    diffuse: a.map((v, i) => (v + bb[i]) / 0.8) };       // Kd
+}
 export const WATER_CLARITY = {
-  clear: { label: 'Clear ocean', absorption: [0.5, 0.15, 0.12], diffuse: [0.4, 0.07, 0.04] },
-  coastal: { label: 'Coastal', absorption: [0.9, 0.55, 0.6], diffuse: [0.5, 0.25, 0.35] },
-  turbid: { label: 'Turbid', absorption: [1.8, 1.4, 1.5], diffuse: [0.9, 0.7, 1.0] },
+  clear: water('Clear ocean', [0.005, 0.005, 0.015], [0.05, 0.06, 0.07]),
+  coastal: water('Coastal', [0.03, 0.05, 0.15], [0.35, 0.4, 0.45]),
+  turbid: water('Turbid', [0.15, 0.25, 0.6], [1.3, 1.5, 1.7]),
 };
 
 const UPWELLING = 0.05; // Light from below under the water, relative to the hemisphere light's ground colour
@@ -71,10 +83,11 @@ class Transmission {
   }
 
   // Each frame, before the scene is drawn: the objects alone into the target. bounds: world Box3 of the object (or
-  // null: no object); hemiLight: the scene's hemisphere light (its ground colour is lowered during the pass)
-  render(scene, camera, bounds, hemiLight) {
+  // null: no object); hemiLight: the scene's hemisphere light (its ground colour is lowered during the pass);
+  // cameraInWater: nothing then (Underwater.js)
+  render(scene, camera, bounds, hemiLight, cameraInWater = false) {
     const u = this.uniforms, r = this.renderer;
-    const on = !!bounds && this.enabled && !this.qualityOff && camera.isPerspectiveCamera && camera.position.y > 0.05;
+    const on = !!bounds && this.enabled && !this.qualityOff && camera.isPerspectiveCamera && !cameraInWater;
     u.u_transmissionEnabled.value = on;
     if (!on) return;
     const size = r.getDrawingBufferSize(this._size);

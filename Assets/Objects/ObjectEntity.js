@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/OceanTestSite/lib/three.js/examples/jsm/loaders/GLTFLoader.js';
 import { FloatingBody } from '/OceanTestSite/Assets/Objects/FloatingBody.js';
+import { underwater } from '/OceanTestSite/Assets/Ocean/Underwater.js';
 import { OBJECT_LAYER } from '/OceanTestSite/Assets/Ocean/Transmission.js';
 import { driftVelocity } from '/OceanTestSite/Assets/Objects/Drift.js';
 
@@ -88,7 +89,10 @@ class ObjectEntity {
     this.visual = this.prepare(gltf, level);
     this.root.add(this.visual);
     // Also in the objects' layer: seen through the water (Assets/Ocean/Transmission.js)
-    this.visual.traverse(o => o.layers.enable(OBJECT_LAYER));
+    this.visual.traverse(o => {
+      o.layers.enable(OBJECT_LAYER); // Seen through the water (Transmission.js)
+      if (o.material) [].concat(o.material).forEach(m => underwater.patch(m)); // Seen from under the water
+    });
     this.setLod(level);
   }
 

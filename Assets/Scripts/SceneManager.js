@@ -5,7 +5,6 @@ import { OrbitControls } from '/OceanTestSite/lib/three.js/examples/jsm/controls
 import { SkyEntity } from '/OceanTestSite/Assets/Sky/SkyEntity.js';
 import { SUN_E } from '/OceanTestSite/Assets/Sky/Atmosphere.js';
 
-import * as FogShader from '/OceanTestSite/Assets/Terrain/FogShader.js'
 import { OceanEntity } from '/OceanTestSite/Assets/Ocean/OceanEntity.js';
 import { spectralDensity } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
 import * as InputSpectrum from '/OceanTestSite/Assets/Ocean/InputSpectrum.js';
@@ -15,6 +14,7 @@ import { TextMeshEntity } from '/OceanTestSite/Assets/TextMesh/TextMeshEntity.js
 
 import { ObjectsManager } from '/OceanTestSite/Assets/Objects/ObjectsManager.js';
 import { Transmission, OBJECT_LAYER, WATER_CLARITY } from '/OceanTestSite/Assets/Ocean/Transmission.js';
+import { underwater } from '/OceanTestSite/Assets/Ocean/Underwater.js';
 
 import { Recorder } from './Recorder.js';
 
@@ -90,14 +90,7 @@ class SceneManager{
     scene.background = null; // The sky (SkyEntity) draws the background
     this.scene.camera = this.camera;
 
-    // Fog
-    scene.fog = new THREE.FogExp2(new THREE.Color(0x47A0B9), 0.02);
-    scene.fog.density = 0;
-    // Fog only below water
-    THREE.ShaderChunk.fog_fragment = FogShader.fogFrag;
-    THREE.ShaderChunk.fog_pars_fragment = FogShader.fogFragParams;
-    THREE.ShaderChunk.fog_vertex = FogShader.fogVertex;
-    THREE.ShaderChunk.fog_pars_vertex = FogShader.fogVertexParams;
+    // Under the water, the view fades into the colour of the water: Assets/Ocean/Underwater.js (no three.js fog)
     // AO shader fix
     THREE.ShaderChunk.aomap_fragment = `
     #ifdef USE_AOMAP
@@ -115,6 +108,7 @@ class SceneManager{
     // Ocean (the FFT sea is computed with the renderer)
     this.ocean = new OceanEntity(scene);
     this.ocean.setRenderer(renderer);
+    underwater.share(this.ocean.oceanTile.material);
     // Sky: atmosphere, sun, moon and stars for a place and a time (Assets/Sky). The water reflects its cube map and is
     // lit by it
     this.sky = new SkyEntity(scene, renderer, {
@@ -122,10 +116,11 @@ class SceneManager{
       cubeSize: Quality.QUALITY_PRESETS[this.ocean.getQuality().name].skyCubeSize,
       onCloudStatus: (status) => window.eventBus && window.eventBus.emit('SceneManager_cloudStatus', status),
       onCloudShadow: (texture, windowKm) => this.ocean.setCloudShadow(texture, windowKm),
-      onSkyCube: (texture, texelAngle, size) => this.ocean.setSkyCube(texture, texelAngle, size),
+      onSkyCube: (texture, texelAngle, size) => { this.ocean.setSkyCube(texture, texelAngle, size); underwater.setSkyCube(texture, size); },
       onLight: (light) => this.applySkyLight(light),
       onStateChanged: (state) => this.emitSkyChanged(state),
     });
+    underwater.share(this.sky.backgroundMaterial);
 
 
 
@@ -226,6 +221,7 @@ class SceneManager{
     this.sunColor.setRGB(...light.sunColor);
     this.ocean.setSun(this.sunDirection, this.sunColor);
     this.ocean.setSky(light);
+    underwater.setLight(light);
     // Lights of the rest of the scene (standard materials, tone mapped by three.js): the sun relative to a day sun,
     // the sky relative to a day sky
     if (this.sunLight) {
@@ -404,6 +400,7 @@ class SceneManager{
   // OBJECTS SEEN THROUGH THE WATER (Assets/Ocean/Transmission.js): {enabled, clarity ('clear', 'coastal', 'turbid')}
   setTransmission = function(options){
     this.transmission.setOptions(options);
+    if (options && options.clarity) underwater.setClarity(options.clarity);
   }
   getTransmission = function(){
     return { ...this.transmission.getOptions(), clarities: WATER_CLARITY };
@@ -869,7 +866,7 @@ class SceneManager{
         this.ocean.update(dt, this.selectedCamera);
 
         // Objects floating on the new surface
-        if (this.objects) this.objects.update(dt);
+        if (this.objects) this.objects.update(dt, this.selectedCamera);
       }
     }
 
@@ -918,9 +915,18 @@ class SceneManager{
     this.updateCamera();
 
     // The objects alone, to be seen through the water
+    // Under the water (Assets/Ocean/Underwater.js), from the sea surface at the camera: water instead of the sky and
+    // the stars, the view fades into it, and the light from below on the objects is the upwelling light of the water
+    // (a few percent)
+    underwater.update(this.selectedCamera, this.objects.cameraSurfaceY);
     this.transmission.render(this.scene, this.selectedCamera,
-      this.objects.visibleBounds(this._objectBounds || (this._objectBounds = new THREE.Box3())), this.hemiLight);
+      this.objects.visibleBounds(this._objectBounds || (this._objectBounds = new THREE.Box3())), this.hemiLight,
+      underwater.on);
+    if (this.sky.stars) this.sky.stars.visible = !underwater.on;
+    const ground = this._ground || (this._ground = new THREE.Color());
+    if (underwater.on && this.hemiLight) { ground.copy(this.hemiLight.groundColor); this.hemiLight.groundColor.multiplyScalar(0.05); }
     this.renderer.render(this.scene, this.selectedCamera);
+    if (underwater.on && this.hemiLight) this.hemiLight.groundColor.copy(ground);
 
     this.controls.update();
 

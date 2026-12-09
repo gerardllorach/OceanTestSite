@@ -1,4 +1,5 @@
 import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL, SMALL_BREAKERS_GLSL } from '/OceanTestSite/Assets/Ocean/OceanShaderChunks.js';
+import { UNDERWATER_GLSL } from '/OceanTestSite/Assets/Ocean/Underwater.js';
 
 // https://threejs.org/docs/index.html#api/en/materials/ShaderMaterial
 // https://threejs.org/docs/#api/en/renderers/webgl/WebGLProgram -- cameraPosition matrices etc...
@@ -453,7 +454,6 @@ export const OceanProjectedGridFragShader = /* glsl */`
   uniform int u_debugView;
 
   // Fog
-  uniform vec3 u_fogUnderwaterColor;
   uniform float u_fogDensity;
 
   // Special uniforms for rendering frames
@@ -679,6 +679,7 @@ ${SMALL_BREAKERS_GLSL}
 
 
 ${FOAM_STATE_GLSL}
+${UNDERWATER_GLSL}
 
   // World position of the point of the depth target at screen uv
   vec3 worldFromDepth(vec2 uv, float depth) {
@@ -714,7 +715,7 @@ ${FOAM_STATE_GLSL}
       return;
     }
     vec3 V = normalize(cameraPosition - v_wavePosition);
-    bool underwater = cameraPosition.y < v_wavePosition.y;
+    bool underwater = u_uwOn; // The camera's side of the surface, the same for all pixels (Underwater.js)
     vec3 N = normalize(v_Normal);
     vec2 rippleVariance = vec2(0.0);
     // Slicks: the ripples damped as a whole here (no split by wavelength in this simple shading)
@@ -774,7 +775,7 @@ ${FOAM_STATE_GLSL}
     #else
 
     vec3 V = normalize(cameraPosition - v_wavePosition); // Towards the camera, from the displaced surface
-    bool underwater = cameraPosition.y < v_wavePosition.y;
+    bool underwater = u_uwOn; // The camera's side of the surface, the same for all pixels (Underwater.js)
     vec3 geoNormal = normalize(v_Normal);
 
     // ******************************** //
@@ -1022,6 +1023,28 @@ ${FOAM_STATE_GLSL}
     }
 
     vec3 color = fresnel * sky + (1.0 - fresnel) * water + sun;
+    // Seen from below (Assets/Ocean/Underwater.js; N points down here): Snell's window. Within ~48.6 degrees of the
+    // vertical the sky comes through the surface, refracted, n^2 = 1.77 times brighter (the sky hemisphere squeezed
+    // into the cone), with the sun blurred by the slopes; the rest is reflected (Fresnel on the air side of the ray).
+    // Beyond the window the surface is a mirror (total internal reflection) of the water below it
+    vec3 uwSkyAmbient = skyAmbient();
+    float uwSunVisible = L.y > 0.0 ? cloudTransmittance(L) : 0.0;
+    if (underwater) {
+      vec3 below = uwPath(R, 1e4, 0.0, uwSkyAmbient, uwSunVisible); // The water under the surface, to the depths
+      vec3 Tdir = refract(-V, N, 1.33);
+      if (dot(Tdir, Tdir) < 1e-6) color = below;
+      else {
+        float Fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(Tdir, -N), 0.0, 1.0), 5.0);
+        float slopeSpread = sqrt(sigmaV2);
+        vec3 through = skyReflection(Tdir, 2.0 * slopeSpread);
+        if (L.y > 0.0) { // Sun: a disc blurred to a Gaussian of width w (rad) by the unresolved slopes
+          float w = max(0.02, 1.5 * slopeSpread);
+          float a2 = 2.0 * max(0.0, 1.0 - dot(Tdir, L)); // Angle to the sun, squared
+          through += min(sunVisible * u_sunColor * exp(-a2 / (2.0 * w * w)) / (6.2832 * w * w), vec3(1e3));
+        }
+        color = Fw * below + (1.0 - Fw) * 1.77 * through;
+      }
+    }
     // Foam covers the water, its reflection and the sun glitter: thin (old) foam lets some of them through. Seen from
     // below it only dims the light
     float foamOpacity = allFoam * mix(0.45, 1.0, foamThickness);
@@ -1059,19 +1082,22 @@ ${FOAM_STATE_GLSL}
     // Debug view 9: the slicks in red over the shaded sea
     if (u_debugView == 9) color = mix(color, vec3(1.0, 0.12, 0.08), 0.75 * slick);
 
+    // Seen from under the water (Assets/Ocean/Underwater.js): the water between the camera and the surface
+    if (underwater) {
+      vec3 toSurface = v_wavePosition - cameraPosition;
+      float dist = length(toSurface);
+      vec3 toSun = normalize(u_sunDirection);
+      color = uwView(color, toSurface / max(dist, 1e-4), dist, 0.0, skyAmbient(), toSun.y > 0.0 ? cloudTransmittance(toSun) : 0.0);
+    }
+
     color = hdr(color, 1.0); // From David Li https://github.com/dli/waves/blob/master/simulation.js. Pre-exposed
 
-    // Underwater factor (if camera is above or below water)
-    float underwaterFactor = (abs(cameraPosition.y)/cameraPosition.y)*0.5 + 0.5;
-    // Fog underwater (Fog exp 2)
-    // highp: the squared distances overflow mediump (half float) beyond ~256 m
-    highp float fogDepth = distance(v_WorldPosition, cameraPosition);
-    float fogDensity = u_fogDensity - u_fogDensity * 0.5 * underwaterFactor;
-    highp float fogOpticalDepth = fogDensity * fogDepth;
-    float fogFactor = 1.0 - exp(-fogOpticalDepth * fogOpticalDepth);
-    vec3 fogAirColor = vec3(0.8, 0.93, 1.0);
-    vec3 fogColor = mix(u_fogUnderwaterColor, fogAirColor, underwaterFactor) ;
-    color = mix( color, fogColor, fogFactor );
+    // Fog in the air (exp 2), when u_fogDensity > 0
+    if (!underwater && u_fogDensity > 0.0) {
+      // highp: the squared distances overflow mediump (half float) beyond ~256 m
+      highp float fogOpticalDepth = 0.5 * u_fogDensity * distance(v_WorldPosition, cameraPosition);
+      color = mix(color, vec3(0.8, 0.93, 1.0), 1.0 - exp(-fogOpticalDepth * fogOpticalDepth));
+    }
 
     if (u_grayscale == false) {
       gl_FragColor = vec4(color, 1.0);

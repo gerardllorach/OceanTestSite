@@ -172,10 +172,27 @@ class ObjectsManager {
     this.probe.synchronous = recording;
   }
 
-  // Each frame, after the ocean update. dt: s
-  update(dt) {
+  // Height of the sea right above or below the camera (Assets/Ocean/Underwater.js: is the camera under the water?),
+  // from the probe (probe 0 of every run, a frame or two late); null until known
+  cameraSurfaceY = null;
+
+  // Each frame, after the ocean update. dt: s; camera: the camera that renders the view
+  update(dt, camera) {
     const e = this.entity;
-    if (!e || !this.ocean.isLoaded) return;
+    if (!this.ocean.isLoaded) return;
+    // The camera's probe: only near the surface (higher than any wave: certainly in the air) or with an object
+    const near = camera && Math.abs(camera.position.y) < 30;
+    if (this.cameraProbed && this.probe.resultCount > 0) {
+      const r = this._camR || (this._camR = {});
+      this.probe.get(0, r);
+      this.cameraSurfaceY = r.y;
+    }
+    if (!near) this.cameraSurfaceY = null;
+    if (!e) {
+      this.cameraProbed = near;
+      if (near) { this.probe.begin(); this.probe.add(camera.position.x, camera.position.z, 0.05, true); this.probe.run('camera'); }
+      return;
+    }
     const u = this.ocean.oceanTile.material.uniforms;
     const ctx = this.ctx || (this.ctx = {});
     ctx.probe = this.probe;
@@ -201,6 +218,8 @@ class ObjectsManager {
     if (!this.visible) e.root.visible = false;
     // Surface for the next frame
     this.probe.begin();
+    this.cameraProbed = !!camera;
+    if (camera) this.probe.add(camera.position.x, camera.position.z, 0.05, true); // Probe 0: the camera
     e.requestProbes(this.probe);
     this.probe.run(this.generation);
     this.emit(false);
