@@ -927,6 +927,8 @@ class SceneManager{
     if (underwater.on && this.hemiLight) { ground.copy(this.hemiLight.groundColor); this.hemiLight.groundColor.multiplyScalar(0.05); }
     this.renderer.render(this.scene, this.selectedCamera);
     if (underwater.on && this.hemiLight) this.hemiLight.groundColor.copy(ground);
+    // Lens flare of the sun, when it is seen (Assets/Sky/LensFlare.js)
+    this.sky.renderFlare(this.selectedCamera, !underwater.on);
 
     this.controls.update();
 

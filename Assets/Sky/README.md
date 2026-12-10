@@ -5,3 +5,6 @@
   Converted from bsc5.dat (http://tdc-www.harvard.edu/catalogs/bsc5.html).
 - `moon.jpg`: NASA Scientific Visualization Studio, CGI Moon Kit (LRO LROC WAC colour mosaic, 1k, public domain),
   https://svs.gsfc.nasa.gov/4720. Equirectangular, longitude 0 (near side) in the centre, east to the right.
+- `flare/*.jpg`: lens flare sprites of the Virtual Globe of the Barcelona World Race (Gerard Llorach, 2015,
+  https://github.com/gerardllorach/VirtualGlobeBarcelonaWorldRace, `images/sunRays.jpg`, `images/sunFlare0-5.jpg`),
+  used by `LensFlare.js`. Packed into one atlas at load time.
