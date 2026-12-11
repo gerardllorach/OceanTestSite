@@ -5,7 +5,6 @@ import { OrbitControls } from '/OceanTestSite/lib/three.js/examples/jsm/controls
 import { SkyEntity } from '/OceanTestSite/Assets/Sky/SkyEntity.js';
 import { SUN_E } from '/OceanTestSite/Assets/Sky/Atmosphere.js';
 
-import * as FogShader from '/OceanTestSite/Assets/Terrain/FogShader.js'
 import { OceanEntity } from '/OceanTestSite/Assets/Ocean/OceanEntity.js';
 import { spectralDensity } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
 import * as InputSpectrum from '/OceanTestSite/Assets/Ocean/InputSpectrum.js';
@@ -13,7 +12,9 @@ import * as Quality from '/OceanTestSite/Assets/Ocean/Quality.js';
 
 import { TextMeshEntity } from '/OceanTestSite/Assets/TextMesh/TextMeshEntity.js';
 
-import { RulerEntity } from '/OceanTestSite/Assets/Ruler/RulerEntity.js';
+import { ObjectsManager } from '/OceanTestSite/Assets/Objects/ObjectsManager.js';
+import { Transmission, OBJECT_LAYER, WATER_CLARITY } from '/OceanTestSite/Assets/Ocean/Transmission.js';
+import { underwater } from '/OceanTestSite/Assets/Ocean/Underwater.js';
 
 import { Recorder } from './Recorder.js';
 
@@ -36,6 +37,15 @@ class SceneManager{
     const renderer = new THREE.WebGLRenderer({ canvas });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer = renderer;
+    // Texture units. three.js warns from MAX_TEXTURE_IMAGE_UNITS (16), the limit of samplers per shader stage, but it
+    // numbers the units of a program across its stages; units go up to MAX_COMBINED_TEXTURE_IMAGE_UNITS (>= 32 in
+    // WebGL2, which three.js's own state cache already uses). The ocean uses 5 samplers in its vertex shader and 15 in
+    // its fragment shader (with the objects seen through the water, Assets/Ocean/Transmission.js), 18 units in all:
+    // each stage stays within 16, so the program is valid. Keep each stage under 16 when adding textures to the ocean
+    {
+      const gl = renderer.getContext();
+      renderer.capabilities.maxTextures = Math.max(renderer.capabilities.maxTextures, gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS));
+    }
 
     const fov = 45;
     const aspect = 2;  // the canvas default
@@ -80,14 +90,7 @@ class SceneManager{
     scene.background = null; // The sky (SkyEntity) draws the background
     this.scene.camera = this.camera;
 
-    // Fog
-    scene.fog = new THREE.FogExp2(new THREE.Color(0x47A0B9), 0.02);
-    scene.fog.density = 0;
-    // Fog only below water
-    THREE.ShaderChunk.fog_fragment = FogShader.fogFrag;
-    THREE.ShaderChunk.fog_pars_fragment = FogShader.fogFragParams;
-    THREE.ShaderChunk.fog_vertex = FogShader.fogVertex;
-    THREE.ShaderChunk.fog_pars_vertex = FogShader.fogVertexParams;
+    // Under the water, the view fades into the colour of the water: Assets/Ocean/Underwater.js (no three.js fog)
     // AO shader fix
     THREE.ShaderChunk.aomap_fragment = `
     #ifdef USE_AOMAP
@@ -105,6 +108,7 @@ class SceneManager{
     // Ocean (the FFT sea is computed with the renderer)
     this.ocean = new OceanEntity(scene);
     this.ocean.setRenderer(renderer);
+    underwater.share(this.ocean.oceanTile.material);
     // Sky: atmosphere, sun, moon and stars for a place and a time (Assets/Sky). The water reflects its cube map and is
     // lit by it
     this.sky = new SkyEntity(scene, renderer, {
@@ -112,10 +116,11 @@ class SceneManager{
       cubeSize: Quality.QUALITY_PRESETS[this.ocean.getQuality().name].skyCubeSize,
       onCloudStatus: (status) => window.eventBus && window.eventBus.emit('SceneManager_cloudStatus', status),
       onCloudShadow: (texture, windowKm) => this.ocean.setCloudShadow(texture, windowKm),
-      onSkyCube: (texture, texelAngle, size) => this.ocean.setSkyCube(texture, texelAngle, size),
+      onSkyCube: (texture, texelAngle, size) => { this.ocean.setSkyCube(texture, texelAngle, size); underwater.setSkyCube(texture, size); },
       onLight: (light) => this.applySkyLight(light),
       onStateChanged: (state) => this.emitSkyChanged(state),
     });
+    underwater.share(this.sky.backgroundMaterial);
 
 
 
@@ -144,7 +149,12 @@ class SceneManager{
     });
 
 
-    this.ruler = new RulerEntity(scene);
+    // Object in the sea (Environment > Objects): the ruler, a buoy, a drifter, a vessel or a rescue dummy, floating on
+    // the waves (Assets/Objects)
+    this.objects = new ObjectsManager(scene, renderer, this.ocean, { lowOnly: this.ocean.getQuality().name == 'low' });
+    // Its parts under the water seen through it (Assets/Ocean/Transmission.js)
+    this.transmission = new Transmission(renderer, this.ocean);
+    this.transmission.setQuality(this.ocean.getQuality().name);
 
 
 
@@ -157,6 +167,7 @@ class SceneManager{
       const intensity = 0.6 * Math.PI;
       const light = new THREE.HemisphereLight(skyColor, groundColor, intensity);
       scene.add(light);
+      light.layers.enable(OBJECT_LAYER); // Also lights the objects seen through the water (Transmission.js)
       this.hemiLight = light;
     }
 
@@ -168,6 +179,7 @@ class SceneManager{
       light.target.position.set(0, 0, 0);
       scene.add(light);
       scene.add(light.target);
+      light.layers.enable(OBJECT_LAYER);
       this.sunLight = light;
     }
     this.sky.publishLight();
@@ -209,6 +221,7 @@ class SceneManager{
     this.sunColor.setRGB(...light.sunColor);
     this.ocean.setSun(this.sunDirection, this.sunColor);
     this.ocean.setSky(light);
+    underwater.setLight(light);
     // Lights of the rest of the scene (standard materials, tone mapped by three.js): the sun relative to a day sun,
     // the sky relative to a day sky
     if (this.sunLight) {
@@ -312,6 +325,8 @@ class SceneManager{
   // RENDERING QUALITY: 'low', 'medium' or 'high' (see Assets/Ocean/Quality.js), remembered in this browser
   setQuality = function(name){
     this.ocean.setQuality(name);
+    this.objects.setQuality(name);
+    this.transmission.setQuality(name);
     if (Quality.QUALITY_PRESETS[name]) this.sky.setQuality(name, Quality.QUALITY_PRESETS[name].skyCubeSize);
     Quality.saveQuality(name);
   }
@@ -368,6 +383,42 @@ class SceneManager{
     this.ocean.setDebugView(view);
   }
 
+  // OBJECTS (Assets/Objects/ObjectsManager.js): {id, heading, dummyState, lifeJacket, drifting}
+  // A new object: the camera goes back to the centre and frames it; it follows the object if the object drifts
+  setObjectSettings = function(settings){
+    const before = this.objects.getSettings();
+    this.objects.setSettings(settings);
+    const after = this.objects.getSettings();
+    if (after.id != before.id || (after.id == 'dummy' && after.dummyState != before.dummyState)) {
+      this.frameObject();
+      this.setFollow(this.objects.drifts());
+    } else if (after.drifting && !before.drifting && this.objects.drifts()) {
+      this.setFollow(true);
+    }
+    this.emitFollow();
+  }
+  // OBJECTS SEEN THROUGH THE WATER (Assets/Ocean/Transmission.js): {enabled, clarity ('clear', 'coastal', 'turbid')}
+  setTransmission = function(options){
+    this.transmission.setOptions(options);
+    if (options && options.clarity) underwater.setClarity(options.clarity);
+  }
+  getTransmission = function(){
+    return { ...this.transmission.getOptions(), clarities: WATER_CLARITY };
+  }
+
+  // The object back to the centre (and the camera with it)
+  resetObjectPosition = function(){
+    this.objects.resetPosition();
+    this.frameObject();
+  }
+  // {settings, status, state}
+  getObjectState = function(){
+    return this.objects.getState();
+  }
+  getObjectCatalog = function(){
+    return this.objects.getCatalog();
+  }
+
 
 
 
@@ -415,6 +466,8 @@ class SceneManager{
       // The sky does not move during the recording (and its cube is complete)
       this.sky.frozen = true;
       this.sky.flush();
+      // The objects read the surface without waiting for the browser
+      this.objects.setRecording(true);
 
       // Create JSZip
       let zip = new JSZip();
@@ -452,6 +505,7 @@ class SceneManager{
       // Export json
       this.exportOceanParamsJSON();
 
+      this.objects.setRecording(false);
       this.sky.frozen = false;
       this.isRecording = false;
       this.startRender();
@@ -474,8 +528,9 @@ class SceneManager{
     // Hide N and S letters
     this.Ntext.textObj.visible = false;
     this.Stext.textObj.visible = false;
-    // Hide ruler
-    this.ruler.obj.visible = false;
+    // Hide the object (ruler, buoy...): only the sea
+    this.objects.setVisible(false);
+    this.objects.setRecording(true);
     // Keep track of progress
     let currentPercent = 0;
     // Reset timer in ocean entity
@@ -516,11 +571,11 @@ class SceneManager{
     // Export json
     this.exportOceanParamsJSON();
 
-    // Restore N and S letters
-    this.Ntext.textObj.visible = true;
-    this.Stext.textObj.visible = true;
-    // Restore ruler
-    this.ruler.obj.visible = true;
+    // Restore N and S letters (as the user had them)
+    this.setCompassLetters(this.lettersVisible);
+    // Restore the object
+    this.objects.setVisible(true);
+    this.objects.setRecording(false);
     // Start rendering again
     this.sky.frozen = false;
     this.isRecording = false;
@@ -570,6 +625,96 @@ class SceneManager{
     link.download = 'surfaceRipples.json';
     link.href = window.URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'text/json' }));
     link.click();
+  }
+
+  // N and S letters on the sea
+  lettersVisible = true;
+  setCompassLetters = function(visible){
+    this.lettersVisible = !!visible;
+    [this.Ntext, this.Stext].forEach(t => { if (t && t.textObj) t.textObj.visible = this.lettersVisible; });
+  }
+
+
+  // CAMERA TRANSITIONS AND FOLLOWING THE OBJECT
+  // Transition of the free camera: {from: {position, target}, to: {position, target}, start (ms), duration (ms)}
+  flight = null;
+  FLIGHT_MS = 600; // At most 0.7 s
+  // Follow: the free camera moves with the object (its drift, not the bobbing of the waves). Orbiting and zooming
+  // keep it; moving the centre of the view (pan, or the centre button) stops it
+  follow = false;
+  followLast = null;      // Last point followed
+  followTarget = null;    // Where the orbit target was left after the last follow step (a pan moves it)
+
+  // Fly the free camera to the centre of the scene and frame the object: same compass direction, distance and height
+  // of the object (ObjectsManager VIEWS), from ~22° above the horizon
+  frameObject = function(){
+    const view = this.objects.selected().view || { distance: 7.5, height: 0.5 };
+    const target = new THREE.Vector3(0, view.height, 0);
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    offset.y = 0;
+    if (offset.lengthSq() < 1e-6) offset.set(1, 0, 1);
+    offset.normalize();
+    const elevation = 22 * Math.PI / 180;
+    const position = offset.multiplyScalar(view.distance * Math.cos(elevation)).add(target);
+    position.y = target.y + view.distance * Math.sin(elevation);
+    this.flyTo(position, target);
+  }
+
+  flyTo = function(position, target){
+    if (this.selectedCameraName != 'F') this.changeCamera('F');
+    this.flight = { from: { position: this.camera.position.clone(), target: this.controls.target.clone() },
+      to: { position: position.clone(), target: target.clone() }, start: performance.now(), duration: this.FLIGHT_MS };
+  }
+
+  setFollow = function(on){
+    const id = this.objects.selected().id;
+    this.follow = !!on && id != 'none' && id != 'ruler';
+    this.followLast = null;
+    this.followTarget = null;
+    this.emitFollow();
+  }
+
+  // Listeners: the follow button (SidePanel). available: there is an object that floats
+  emitFollow = function(){
+    const id = this.objects.selected().id;
+    if (window.eventBus) window.eventBus.emit('SceneManager_followChanged', { active: this.follow, available: id != 'none' && id != 'ruler' });
+  }
+
+  // Each frame, before rendering
+  updateCamera = function(){
+    const controls = this.controls, camera = this.camera;
+    if (this.flight) {
+      const f = this.flight;
+      const t = Math.min(1, (performance.now() - f.start) / f.duration);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // Ease in and out
+      // While following, the destination moves with the object
+      const p = this.follow && this.objects.followPoint(this._fp || (this._fp = new THREE.Vector3()));
+      const shift = p ? new THREE.Vector3(p.x, 0, p.z) : new THREE.Vector3();
+      camera.position.lerpVectors(f.from.position, f.to.position.clone().add(shift), e);
+      controls.target.lerpVectors(f.from.target, f.to.target.clone().add(shift), e);
+      if (t >= 1) { this.flight = null; this.followLast = p ? p.clone() : null; this.followTarget = controls.target.clone(); }
+      return;
+    }
+    if (!this.follow) return;
+    // The user moved the centre of the view: stop following
+    if (this.followTarget && controls.target.distanceTo(this.followTarget) > 1e-3) {
+      this.setFollow(false);
+      return;
+    }
+    const p = this.objects.followPoint(this._fp || (this._fp = new THREE.Vector3()));
+    if (!p) return;
+    if (this.followLast) {
+      const dx = p.x - this.followLast.x, dz = p.z - this.followLast.z;
+      camera.position.x += dx; camera.position.z += dz;
+      controls.target.x += dx; controls.target.z += dz;
+    } else {
+      // Start: centre the view on the object, keeping the camera's angle and distance
+      const offset = camera.position.clone().sub(controls.target);
+      controls.target.x = p.x; controls.target.z = p.z;
+      camera.position.copy(controls.target).add(offset);
+    }
+    this.followLast = (this.followLast || new THREE.Vector3()).copy(p);
+    this.followTarget = (this.followTarget || new THREE.Vector3()).copy(controls.target);
   }
 
   // Camera used to render the view: 'F' (free, orbit controls), 'L' / 'R' (stereo cameras), 'Top' (heights camera)
@@ -720,6 +865,8 @@ class SceneManager{
         this.ocean.gridEntity.update(this.ocean.oceanTile, this.selectedCamera);
         this.ocean.update(dt, this.selectedCamera);
 
+        // Objects floating on the new surface
+        if (this.objects) this.objects.update(dt, this.selectedCamera);
       }
     }
 
@@ -764,8 +911,24 @@ class SceneManager{
     // }
 
     this.update(time);
+    // Camera transitions and following the object (after the object moved)
+    this.updateCamera();
 
+    // The objects alone, to be seen through the water
+    // Under the water (Assets/Ocean/Underwater.js), from the sea surface at the camera: water instead of the sky and
+    // the stars, the view fades into it, and the light from below on the objects is the upwelling light of the water
+    // (a few percent)
+    underwater.update(this.selectedCamera, this.objects.cameraSurfaceY);
+    this.transmission.render(this.scene, this.selectedCamera,
+      this.objects.visibleBounds(this._objectBounds || (this._objectBounds = new THREE.Box3())), this.hemiLight,
+      underwater.on);
+    if (this.sky.stars) this.sky.stars.visible = !underwater.on;
+    const ground = this._ground || (this._ground = new THREE.Color());
+    if (underwater.on && this.hemiLight) { ground.copy(this.hemiLight.groundColor); this.hemiLight.groundColor.multiplyScalar(0.05); }
     this.renderer.render(this.scene, this.selectedCamera);
+    if (underwater.on && this.hemiLight) this.hemiLight.groundColor.copy(ground);
+    // Lens flare of the sun, when it is seen (Assets/Sky/LensFlare.js)
+    this.sky.renderFlare(this.selectedCamera, !underwater.on);
 
     this.controls.update();
 

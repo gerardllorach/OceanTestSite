@@ -99,6 +99,31 @@ export default {
     window.eventBus.on('RenderStereoPanel_camConfigChanged', el => {
       this.sceneManager.recorder.setStereoCamerasPosRot(el);
     });
+    // Camera helpers: shown only while their export panel is open
+    window.eventBus.on('RenderStereoPanel_visibility', (visible) => {
+      this.sceneManager.recorder.setHelpersVisible('stereo', visible);
+    });
+    window.eventBus.on('RenderHeightPanel_visibility', (visible) => {
+      this.sceneManager.recorder.setHelpersVisible('top', visible);
+    });
+    // ***** OBJECTS PANEL *****
+    window.eventBus.on('ObjectsPanel_changed', (settings) => {
+      this.sceneManager.setObjectSettings(settings);
+    });
+    window.eventBus.on('ObjectsPanel_resetPosition', () => {
+      this.sceneManager.resetObjectPosition();
+    });
+    window.eventBus.on('ObjectsPanel_transmissionChanged', (options) => {
+      this.sceneManager.setTransmission(options);
+    });
+    window.eventBus.on('ObjectsPanel_lettersChanged', (visible) => {
+      this.sceneManager.setCompassLetters(visible);
+    });
+    // Camera following the object (bottom-right button)
+    window.eventBus.on('SidePanel_followClicked', () => {
+      this.sceneManager.changeCamera('F');
+      this.sceneManager.setFollow(!this.sceneManager.follow);
+    });
     // ***** RECORD HEIGHT PANEL *****
     window.eventBus.on('RenderHeightPanel_coverageChange', (coverage) => {
       this.sceneManager.recorder.changeCoverage(coverage);

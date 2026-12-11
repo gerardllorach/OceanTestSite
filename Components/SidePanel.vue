@@ -32,6 +32,17 @@
 
     <!-- BOTTOM RIGHT: camera. Moves left when the side panel opens -->
     <div class="bottom-right" :class="{ shifted: isOpen }">
+      <!-- Follow the object (Environment > Objects): on by default for the objects that drift -->
+      <button v-if="followAvailable" class="round-button clickable follow-button" :class="{ 'follow-active': followActive }"
+        :aria-pressed="followActive" :title="followActive ? 'Following the object (moving the view stops it)' : 'Follow the object'"
+        @click="followClicked">
+        <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" class="follow-icon">
+          <!-- Viewfinder around a buoy on a wave -->
+          <path class="frame" d="M3 10 V3 H10 M22 3 H29 V10 M29 22 V29 H22 M10 29 H3 V22" />
+          <path class="buoy" d="M16 8 V13 M12 19 L13.5 13 H18.5 L20 19 Z" />
+          <path class="wave" d="M7 21.5 Q9.5 19.5 12 21.5 T17 21.5 T22 21.5 T25 21" />
+        </svg>
+      </button>
       <button class="round-button clickable" title="Center the camera on the buoy (0,0)" @click="centerCameraClicked">
         <span class="fa">{{ '' }}</span>
       </button>
@@ -75,6 +86,7 @@ import SeaStateAnalysisPanel from './Panels/SeaStateAnalysisPanel.vue';
 import RenderStereoPanel from './Panels/RenderStereoPanel.vue';
 import RenderHeightPanel from './Panels/RenderHeightPanel.vue';
 import EnvironmentPanel from './Panels/EnvironmentPanel.vue';
+import ObjectsPanel from './Panels/ObjectsPanel.vue';
 import QualityPanel from './Panels/QualityPanel.vue';
 import GraphicsBasedPanel from './Panels/GraphicsBasedPanel.vue';
 import PhysicsBasedPanel from './Panels/PhysicsBasedPanel.vue';
@@ -94,12 +106,15 @@ export default {
     window.eventBus.on('Canvas3D_cameraChange', this.onCameraChange);
     // Links between panels: {section, title}
     window.eventBus.on('SidePanel_open', this.onOpenRequest);
+    // Follow button
+    window.eventBus.on('SceneManager_followChanged', this.onFollowChanged);
   },
   unmounted() {
     document.body.removeEventListener('dragover', this.onDragOver);
     document.body.removeEventListener('drop', this.onDropFile);
     window.eventBus.off('Canvas3D_cameraChange', this.onCameraChange);
     window.eventBus.off('SidePanel_open', this.onOpenRequest);
+    window.eventBus.off('SceneManager_followChanged', this.onFollowChanged);
     clearTimeout(this.collapseTimer);
   },
   data() {
@@ -111,6 +126,8 @@ export default {
       // Section whose options are shown below its top-right button
       expandedId: '',
       isWide: false,
+      followAvailable: false,
+      followActive: false,
       sections: [
         // Four levels, each driving the next: Digital twin (the real world) -> Quick (easy) -> Physics-based
         // (moderate) -> Graphics-based (advanced: every slider of the sea)
@@ -134,7 +151,7 @@ export default {
           id: 'environment', title: 'Environment', icon: '\uf185',
           children: [
             { title: 'Sky & light', component: 'environment' },
-            { title: 'Objects', unavailable: true },
+            { title: 'Objects', icon: '\uf1b2', component: 'objects' },
             { title: 'Colors', unavailable: true },
           ]
         },
@@ -230,6 +247,13 @@ export default {
     centerCameraClicked: function () {
       window.eventBus.emit('SidePanel_centerCameraClicked');
     },
+    followClicked: function () {
+      window.eventBus.emit('SidePanel_followClicked');
+    },
+    onFollowChanged: function (e) {
+      this.followAvailable = !!e.available;
+      this.followActive = !!e.active;
+    },
 
     // Open the panel: '' closes, 'menu', or a section id with the title of one of its options
     open: function (id, itemTitle) {
@@ -317,6 +341,7 @@ export default {
     'render-heights': RenderHeightPanel,
     'render-stereo': RenderStereoPanel,
     'environment': EnvironmentPanel,
+    'objects': ObjectsPanel,
     'quality': QualityPanel,
     'graphics-based': GraphicsBasedPanel,
     'physics-based': PhysicsBasedPanel,
@@ -494,6 +519,26 @@ export default {
 
 .sub-buttons.expanded .sub-button.sub-unavailable {
   opacity: 0.55;
+}
+
+/* Follow button: highlighted while the camera follows the object */
+.follow-icon .frame, .follow-icon .buoy, .follow-icon .wave {
+  fill: none;
+  stroke: var(--darkBlue);
+  stroke-width: 2.4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.follow-icon .buoy {
+  fill: #ff8a00;
+  stroke-width: 1.8px;
+}
+.round-button.follow-active {
+  background: var(--red);
+}
+.round-button.follow-active .follow-icon .frame,
+.round-button.follow-active .follow-icon .wave {
+  stroke: white;
 }
 
 /* Bottom-right round buttons */

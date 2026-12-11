@@ -63,13 +63,15 @@ class Recorder {
     this.cameraR.updateWorldMatrix();
     this.cameraL.updateWorldMatrix();
     this.cameraTop.updateWorldMatrix();
-    // Create helpers
+    // Create helpers (frustum lines of the cameras). Only shown while their export panel is open (setHelpersVisible)
     this.helper = new THREE.CameraHelper( this.cameraR );
     scene.add( this.helper );
     this.helper2= new THREE.CameraHelper( this.cameraL );
     scene.add( this.helper2 );
     this.helper3 = new THREE.CameraHelper( this.cameraTop );
     scene.add( this.helper3 );
+    this.helpersWanted = { stereo: false, top: false };
+    this.displayHelpers(true);
 
   }
 
@@ -108,7 +110,7 @@ class Recorder {
     // Load mesh
     let gltfLoader = new GLTFLoader();
 
-    gltfLoader.load('/OceanTestSite/Assets/Calibration/CheckerBoard.glb', (gltf) => {
+    gltfLoader.load('/OceanTestSite/Assets/Objects/Calibration/CheckerBoard.glb', (gltf) => {
 
       let checkerboard = gltf.scene.children[0];
       this.scene.add(checkerboard);
@@ -195,6 +197,8 @@ class Recorder {
     this.ocean.gridEntity.update(this.ocean.oceanTile, this.cameraL);
     // Hide helpers
     this.displayHelpers(false);
+    // The objects seen through the water need a target of the main renderer: not in this one
+    this.ocean.oceanTile.material.uniforms.u_transmissionEnabled.value = false;
     // Update shader to paint in grayscale
     this.ocean.oceanTile.material.uniforms.u_grayscale.value = grayscale;
     // Paint canvas
@@ -210,6 +214,8 @@ class Recorder {
     this.ocean.gridEntity.update(this.ocean.oceanTile, this.cameraR);
     // Hide helpers
     this.displayHelpers(false);
+    // The objects seen through the water need a target of the main renderer: not in this one
+    this.ocean.oceanTile.material.uniforms.u_transmissionEnabled.value = false;
     // Update shader to paint in grayscale
     this.ocean.oceanTile.material.uniforms.u_grayscale.value = grayscale;
     // Paint canvas
@@ -224,6 +230,8 @@ class Recorder {
     this.ocean.gridEntity.update(this.ocean.oceanTile, this.cameraTop);
     // Hide helpers
     this.displayHelpers(false);
+    // The objects seen through the water need a target of the main renderer: not in this one
+    this.ocean.oceanTile.material.uniforms.u_transmissionEnabled.value = false;
     // Update shader to paint in grayscale
     this.ocean.oceanTile.material.uniforms.u_paintWaveHeight.value = true;
     this.ocean.oceanTile.material.uniforms.u_maxWaveHeight.value = maxWaveHeight;
@@ -257,10 +265,17 @@ class Recorder {
     return binaryImgData;
   }
 
+  // state false: hide them all (while rendering); true: show those whose export panel is open
   displayHelpers = function(state){
-    this.helper.visible = state;
-    this.helper2.visible = state;
-    this.helper3.visible = state;
+    this.helper.visible = state && this.helpersWanted.stereo;
+    this.helper2.visible = state && this.helpersWanted.stereo;
+    this.helper3.visible = state && this.helpersWanted.top;
+  }
+
+  // Camera helpers of an export panel: which 'stereo' (Render stereo cameras) or 'top' (Render heights)
+  setHelpersVisible = function(which, visible){
+    this.helpersWanted[which] = !!visible;
+    this.displayHelpers(true);
   }
 }
 

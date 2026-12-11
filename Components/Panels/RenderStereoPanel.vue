@@ -123,10 +123,13 @@ export default {
 
   },
   mounted() {
+    // The camera helpers (frustum lines) show while this panel is open
+    window.eventBus.emit('RenderStereoPanel_visibility', true);
     window.eventBus.on('SceneManager_recordProgress', this.onRecordProgress);
     window.eventBus.on('SceneManager_recordFinished', this.onRecordFinished);
   },
   unmounted() {
+    window.eventBus.emit('RenderStereoPanel_visibility', false);
     window.eventBus.off('SceneManager_recordProgress', this.onRecordProgress);
     window.eventBus.off('SceneManager_recordFinished', this.onRecordFinished);
   },

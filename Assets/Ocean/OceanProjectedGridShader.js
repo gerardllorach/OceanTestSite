@@ -1,4 +1,5 @@
 import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL, SMALL_BREAKERS_GLSL } from '/OceanTestSite/Assets/Ocean/OceanShaderChunks.js';
+import { UNDERWATER_GLSL } from '/OceanTestSite/Assets/Ocean/Underwater.js';
 
 // https://threejs.org/docs/index.html#api/en/materials/ShaderMaterial
 // https://threejs.org/docs/#api/en/renderers/webgl/WebGLProgram -- cameraPosition matrices etc...
@@ -70,6 +71,8 @@ export const OceanProjectedGridVertShader = /* glsl */ `
   // Grid reprojection
   uniform mat4 u_cameraModelMatrix;
   uniform vec3 u_cameraGridPosition;
+  uniform vec3 u_cameraUserPosition; // Camera the grid was built for
+  uniform float u_horizonDistance;    // Where the rays that miss the sea end (m, ~ the camera's far plane)
   uniform vec2 u_cameraViewportScale;
   uniform vec2 u_gridStep; // Spacing of the grid vertices (mesh units, before the viewport scale)
 
@@ -179,23 +182,19 @@ export const OceanProjectedGridVertShader = /* glsl */ `
     // Project vertex in the XZ plane
     // Calculate intersection between plane and camera ray
     vec3 ray = normalize(worldPosFrontCamera - u_cameraGridPosition);
-    // Ray is not parallel to the horizon
-    float t = -1.0;
-    if (ray.y != 0.0)
-        t = (0.0 - u_cameraGridPosition.y) / ray.y;
-
-    // Intersection point
+    float t = ray.y != 0.0 ? (0.0 - u_cameraGridPosition.y) / ray.y : -1.0;
     vec3 intersectionPoint = u_cameraGridPosition + ray * t;
 
-    // HACK -> if cameraForward is opposite from ray direction, move intersection point on the opposite side
-    // TODO: this method assumes that the camera is close to the center 0,0,0
-    // Extract forward vector from camera
-    mat3 orientationMatrix = mat3(u_cameraModelMatrix);
-    vec3 forwardCameraVector = -orientationMatrix[2];
-    vec3 ray2 = intersectionPoint - u_cameraGridPosition;
-    float dotResult = dot(forwardCameraVector, ray2);
-    if (dotResult < 0.0)
-        intersectionPoint = intersectionPoint * -1.0;
+    // A ray that does not meet the sea in front of the camera (at or above the horizon; below it when the camera is
+    // under the water) goes to the horizon, in its own horizontal direction, from the camera the grid was built for.
+    // This replaces a mirror of the point through the origin: it only worked with the camera near (0, 0) (objects
+    // that drift take the camera far away), it folded the grid back over the visible sea (drawn twice), and a ray
+    // parallel to the sea kept the camera's height (a strip of sea in the sky)
+    if (t <= 0.0) {
+      vec2 h = ray.xz;
+      if (dot(h, h) < 1e-12) h = -vec2(u_cameraModelMatrix[2].x, u_cameraModelMatrix[2].z); // Straight up / down: forward
+      intersectionPoint = vec3(u_cameraUserPosition.x, 0.0, u_cameraUserPosition.z) + vec3(normalize(h), 0.0).xzy * u_horizonDistance;
+    }
     return intersectionPoint;
   }
 
@@ -342,6 +341,17 @@ export const OceanProjectedGridFragShader = /* glsl */`
   varying vec3 v_Normal;        // Normal of the Gerstner surface
   varying highp vec3 v_wavePosition;  // Position displaced by the Gerstner waves and the FFT cascades
   varying vec3 v_gerstnerStrain; // Strain of the Gerstner waves (dDx/dx, dDz/dz, dDx/dz)
+  // The objects seen through the water: the objects alone, colour and depth (Assets/Ocean/Transmission.js)
+  uniform bool u_transmissionEnabled;
+  uniform sampler2D u_sceneColor;
+  uniform sampler2D u_sceneDepth;
+  uniform vec2 u_resolution;       // Drawing buffer (pixels)
+  uniform mat4 u_invViewProj;      // Clip space to world
+  uniform vec3 u_waterAbsorption;  // Beam attenuation c, 1/m (red, green, blue)
+  uniform vec3 u_waterDiffuse;     // Diffuse attenuation Kd of the light coming down, 1/m
+  uniform mat4 u_viewProj;         // World to clip space
+  uniform vec4 u_objectRect;       // Screen box of the object (uv: min x, min y, max x, max y)
+  uniform float u_focalPx;         // Pixels of u_sceneColor per unit of tan(angle)
 
   uniform vec2 u_rippleTailSigma2;        // Slope variance finer than the ripple grid (upwind, crosswind)
   uniform float u_rippleStrain;           // Ripples strained by the long waves. 0: off, 1: Longuet-Higgins & Stewart
@@ -444,7 +454,6 @@ export const OceanProjectedGridFragShader = /* glsl */`
   uniform int u_debugView;
 
   // Fog
-  uniform vec3 u_fogUnderwaterColor;
   uniform float u_fogDensity;
 
   // Special uniforms for rendering frames
@@ -670,6 +679,13 @@ ${SMALL_BREAKERS_GLSL}
 
 
 ${FOAM_STATE_GLSL}
+${UNDERWATER_GLSL}
+
+  // World position of the point of the depth target at screen uv
+  vec3 worldFromDepth(vec2 uv, float depth) {
+    vec4 p = u_invViewProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    return p.xyz / p.w;
+  }
 
   // Foam at rest position xz for a foam value (mean coverage): (fraction of the pixel covered, thickness 0..1). Near
   // the camera the detail texture draws it: foam where detail < foam, so as the foam ages it breaks into a network of
@@ -699,7 +715,7 @@ ${FOAM_STATE_GLSL}
       return;
     }
     vec3 V = normalize(cameraPosition - v_wavePosition);
-    bool underwater = cameraPosition.y < v_wavePosition.y;
+    bool underwater = u_uwOn; // The camera's side of the surface, the same for all pixels (Underwater.js)
     vec3 N = normalize(v_Normal);
     vec2 rippleVariance = vec2(0.0);
     // Slicks: the ripples damped as a whole here (no split by wavelength in this simple shading)
@@ -759,7 +775,7 @@ ${FOAM_STATE_GLSL}
     #else
 
     vec3 V = normalize(cameraPosition - v_wavePosition); // Towards the camera, from the displaced surface
-    bool underwater = cameraPosition.y < v_wavePosition.y;
+    bool underwater = u_uwOn; // The camera's side of the surface, the same for all pixels (Underwater.js)
     vec3 geoNormal = normalize(v_Normal);
 
     // ******************************** //
@@ -974,7 +990,61 @@ ${FOAM_STATE_GLSL}
       foamColor = mix(FOAM_AGED, FOAM_FRESH, foamThickness) * foamLight;
     }
 
+    // THE OBJECTS SEEN THROUGH THE WATER (Assets/Ocean/Transmission.js), inside the screen box of the object:
+    // - the point of the object behind the surface along the view, if it is under the water (depth read): its depth;
+    // - refraction (Snell): the ray bent by the surface (normal with the ripples) down to that depth, projected to the
+    //   screen: the object looks raised, and the deeper it is the more the ripples scramble it;
+    // - what is left of its light: exp(-c * path in the water along the bent ray - Kd * depth);
+    // - blur: the image is read at a coarser level the wider the spread of the rays: the unresolved ripples bend them by
+    //   ~(1 - 1/1.33) of their slope spread, the water scatters them by ~0.02 rad, along the path in the water.
+    // It replaces part of the light of the water body; the reflection (Fresnel), the glitter and the foam stay on top
+    vec2 suv = gl_FragCoord.xy / u_resolution;
+    if (u_transmissionEnabled && !underwater && all(greaterThan(suv, u_objectRect.xy)) && all(lessThan(suv, u_objectRect.zw))) {
+      float depth = texture2D(u_sceneDepth, suv).r;
+      if (depth < 1.0) {
+        vec3 P = worldFromDepth(suv, depth);
+        float surfDist = distance(cameraPosition, v_wavePosition);
+        float below = v_wavePosition.y - P.y;
+        if (distance(cameraPosition, P) > surfDist + 0.01 && below > 0.0) {
+          vec3 Rr = refract(-V, N, 1.0 / 1.33);
+          float path = below / max(-Rr.y, 0.1);
+          vec4 clip = u_viewProj * vec4(v_wavePosition + Rr * path, 1.0);
+          vec2 ruv = clip.xy / clip.w * 0.5 + 0.5;
+          float spread = 0.25 * sqrt(sigmaV2) + 0.02;
+          float lod = log2(max(1.0, spread * path / surfDist * u_focalPx));
+          vec4 seen = textureLod(u_sceneColor, ruv, lod); // Mipmaps: colour times coverage
+          vec3 T = exp(-u_waterAbsorption * path - u_waterDiffuse * below);
+          // Displayed colour of the object (sRGB) back to the radiance before hdr(): hdr(x) = 1 - exp(-x)
+          vec3 seenRGB = seen.rgb / max(seen.a, 1e-3);
+          vec3 object = -log(1.0 - clamp(pow(max(seenRGB, vec3(0.0)), vec3(1.0 / 2.2)), 0.0, 0.98));
+          water = mix(water, object, T * seen.a);
+        }
+      }
+    }
+
     vec3 color = fresnel * sky + (1.0 - fresnel) * water + sun;
+    // Seen from below (Assets/Ocean/Underwater.js; N points down here): Snell's window. Within ~48.6 degrees of the
+    // vertical the sky comes through the surface, refracted, n^2 = 1.77 times brighter (the sky hemisphere squeezed
+    // into the cone), with the sun blurred by the slopes; the rest is reflected (Fresnel on the air side of the ray).
+    // Beyond the window the surface is a mirror (total internal reflection) of the water below it
+    vec3 uwSkyAmbient = skyAmbient();
+    float uwSunVisible = L.y > 0.0 ? cloudTransmittance(L) : 0.0;
+    if (underwater) {
+      vec3 below = uwPath(R, 1e4, 0.0, uwSkyAmbient, uwSunVisible); // The water under the surface, to the depths
+      vec3 Tdir = refract(-V, N, 1.33);
+      if (dot(Tdir, Tdir) < 1e-6) color = below;
+      else {
+        float Fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(Tdir, -N), 0.0, 1.0), 5.0);
+        float slopeSpread = sqrt(sigmaV2);
+        vec3 through = skyReflection(Tdir, 2.0 * slopeSpread);
+        if (L.y > 0.0) { // Sun: a disc blurred to a Gaussian of width w (rad) by the unresolved slopes
+          float w = max(0.02, 1.5 * slopeSpread);
+          float a2 = 2.0 * max(0.0, 1.0 - dot(Tdir, L)); // Angle to the sun, squared
+          through += min(sunVisible * u_sunColor * exp(-a2 / (2.0 * w * w)) / (6.2832 * w * w), vec3(1e3));
+        }
+        color = Fw * below + (1.0 - Fw) * 1.77 * through;
+      }
+    }
     // Foam covers the water, its reflection and the sun glitter: thin (old) foam lets some of them through. Seen from
     // below it only dims the light
     float foamOpacity = allFoam * mix(0.45, 1.0, foamThickness);
@@ -1012,19 +1082,22 @@ ${FOAM_STATE_GLSL}
     // Debug view 9: the slicks in red over the shaded sea
     if (u_debugView == 9) color = mix(color, vec3(1.0, 0.12, 0.08), 0.75 * slick);
 
+    // Seen from under the water (Assets/Ocean/Underwater.js): the water between the camera and the surface
+    if (underwater) {
+      vec3 toSurface = v_wavePosition - cameraPosition;
+      float dist = length(toSurface);
+      vec3 toSun = normalize(u_sunDirection);
+      color = uwView(color, toSurface / max(dist, 1e-4), dist, 0.0, skyAmbient(), toSun.y > 0.0 ? cloudTransmittance(toSun) : 0.0);
+    }
+
     color = hdr(color, 1.0); // From David Li https://github.com/dli/waves/blob/master/simulation.js. Pre-exposed
 
-    // Underwater factor (if camera is above or below water)
-    float underwaterFactor = (abs(cameraPosition.y)/cameraPosition.y)*0.5 + 0.5;
-    // Fog underwater (Fog exp 2)
-    // highp: the squared distances overflow mediump (half float) beyond ~256 m
-    highp float fogDepth = distance(v_WorldPosition, cameraPosition);
-    float fogDensity = u_fogDensity - u_fogDensity * 0.5 * underwaterFactor;
-    highp float fogOpticalDepth = fogDensity * fogDepth;
-    float fogFactor = 1.0 - exp(-fogOpticalDepth * fogOpticalDepth);
-    vec3 fogAirColor = vec3(0.8, 0.93, 1.0);
-    vec3 fogColor = mix(u_fogUnderwaterColor, fogAirColor, underwaterFactor) ;
-    color = mix( color, fogColor, fogFactor );
+    // Fog in the air (exp 2), when u_fogDensity > 0
+    if (!underwater && u_fogDensity > 0.0) {
+      // highp: the squared distances overflow mediump (half float) beyond ~256 m
+      highp float fogOpticalDepth = 0.5 * u_fogDensity * distance(v_WorldPosition, cameraPosition);
+      color = mix(color, vec3(0.8, 0.93, 1.0), 1.0 - exp(-fogOpticalDepth * fogOpticalDepth));
+    }
 
     if (u_grayscale == false) {
       gl_FragColor = vec4(color, 1.0);

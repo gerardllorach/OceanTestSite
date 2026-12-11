@@ -9,10 +9,12 @@
 // - The sky cube is also the water's reflection and ambient light (onSkyCube).
 
 import * as THREE from 'three';
+import { UNDERWATER_GLSL } from '/OceanTestSite/Assets/Ocean/Underwater.js';
 import * as SkyState from './SkyState.js';
 import { Atmosphere, ATMOSPHERE_GLSL, MULTISCATTERING_GLSL, SUN_E, SUN_ANGULAR_RADIUS, MOON_ANGULAR_RADIUS } from './Atmosphere.js';
 import { SkyCube, SKY_RADIANCE_GLSL } from './SkyCube.js';
 import { Clouds } from './Clouds.js';
+import { LensFlare } from './LensFlare.js';
 
 export const DEFAULT_SKY_SETTINGS = {
   mode: 'real',            // 'real' | 'manual'
@@ -60,6 +62,7 @@ const backgroundFragment = /* glsl */`
   uniform float u_earthshine;
   varying vec3 vDir;
   ${hdrGLSL}
+  ${UNDERWATER_GLSL}
   const float PI = 3.14159265359;
   const float SUN_R = ${SUN_ANGULAR_RADIUS.toFixed(7)};
   const float MOON_R = ${MOON_ANGULAR_RADIUS.toFixed(7)};
@@ -72,6 +75,15 @@ const backgroundFragment = /* glsl */`
 
   void main() {
     vec3 d = normalize(vDir);
+    // Under the water (Assets/Ocean/Underwater.js): water all around, the sea's underside covers it upwards
+    if (u_uwOn) {
+      vec3 amb = u_skyReady ? textureLod(u_skyCube, vec3(0.0, 1.0, 0.0), 8.0).rgb * u_skyExposure
+        : mix(u_skyHorizon, u_skyZenith, 0.5) * u_exposure;
+      float sunVisible = u_skyReady ? textureLod(u_skyCube, normalize(u_sunDirection), 1.5).a : 1.0;
+      float s = d.y > 0.0 ? u_uwCameraDepth / d.y : 1e4; // Up to the surface, or to the depths
+      gl_FragColor = vec4(hdr(uwPath(d, s, u_uwCameraDepth, amb, sunVisible)), 1.0);
+      return;
+    }
     vec4 sky = u_skyReady ? textureLod(u_skyCube, d, 0.4) // Slightly blurred: softens the sampling noise of the clouds
       : vec4(mix(u_skyHorizon, u_skyZenith, sqrt(clamp(d.y, 0.0, 1.0))) * u_exposure, 1.0);
     vec3 skyL = sky.rgb * (u_skyReady ? u_skyExposure : 1.0); // Exposed
@@ -220,8 +232,11 @@ class SkyEntity {
     this.clouds = new Clouds(renderer, this.cube, { ATMOSPHERE_GLSL, MULTISCATTERING_GLSL, SKY_RADIANCE_GLSL });
     this.clouds.onStatus = options.onCloudStatus || null;
     this.clouds.onShadow = options.onCloudShadow || null;
+    // Lens flare of the sun, drawn after the scene (renderFlare)
+    this.flare = new LensFlare(renderer);
     this.setQuality(options.quality || 'high', options.cubeSize);
     this.cube.onReady = (texture) => {
+      this.flare.setSkyCube(texture);
       this.backgroundMaterial.uniforms.u_skyCube.value = texture;
       this.backgroundMaterial.uniforms.u_skyReady.value = !!texture;
       this.starsMaterial.uniforms.u_skyCube.value = texture;
@@ -354,6 +369,7 @@ class SkyEntity {
     b.u_sunDirection.value.fromArray(state.sun.direction);
     const sunL = state.sun.radiance;
     b.u_sunDiscRadiance.value.fromArray(state.sun.transmittance.map(t => t * sunL));
+    this.flare.setSun(state.sun.direction, state.sun.transmittance);
     b.u_moonDirection.value.fromArray(state.moon.direction);
     b.u_moonLight.value.fromArray(state.moon.transmittance.map(t => t * SUN_E));
     b.u_celestialNorth.value.fromArray(state.celestialNorth);
@@ -413,11 +429,13 @@ class SkyEntity {
     if (this.onLight) this.onLight(light);
   }
 
-  // Quality: cube resolution, faces rendered per frame while refreshing, cloud rendering (flat or volumetric)
+  // Quality: cube resolution, faces rendered per frame while refreshing, cloud rendering (flat or volumetric), lens
+  // flare (high only)
   setQuality(name, cubeSize) {
     if (cubeSize) this.cube.setSize(cubeSize);
     this.cube.facesPerFrame = name == 'high' ? 1 : name == 'medium' ? 2 : 3;
     this.clouds.setQuality(name);
+    this.flare.qualityOn = name == 'high'; // Lens flare: high quality only
   }
 
   // CLOUDS: {source: 'satellite' | 'model' | 'manual' | 'off', manual: {cover, top, eps}}
@@ -450,6 +468,10 @@ class SkyEntity {
     }
   }
 
+  // Lens flare of the sun, after the scene (it reads its depth buffer). allowed: false under the water
+  renderFlare(camera, allowed = true) { this.flare.render(camera, allowed); }
+  setFlareEnabled(on) { this.flare.enabled = !!on; }
+
   // Render the whole cube now (recording, export)
   flush() {
     this.compute(true);
@@ -462,6 +484,7 @@ class SkyEntity {
     if (this.stars) this.scene.remove(this.stars);
     this.cube.dispose();
     this.atmosphere.dispose();
+    this.flare.dispose();
   }
 }
 

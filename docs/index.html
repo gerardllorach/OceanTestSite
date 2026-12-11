@@ -775,6 +775,18 @@ the sky light from above (less at the base), and the moon in the same way. The a
 it (aerial perspective). The same clouds shadow the air of (8.4) towards the sun (crepuscular rays) and the sea: a
 256² map of the sun transmittance over ±4 km is marched at each refresh and dims the sun glitter, the diffuse sun and
 the sunlit foam (medium and high quality). The low quality draws one layer at the middle of the slab.</p>
+<p><b>Lens flare.</b> The sprites and layout of the Virtual Globe of the Barcelona World Race (Llorach 2015) are used:
+19 additive quads (blending <code>SRC_ALPHA, ONE</code>), the <i>i</i>-th centred at <i>s</i><sub>i</sub> ×
+the sun's NDC position (<i>s</i> = 1 on the sun, −1 mirrored through the centre of the view), with a horizontal streak
+whose alpha grows as (1.06 − 2 sin <i>h</i><sub>☉</sub>)<sup>10</sup> towards the horizon. They show, all or
+nothing (no fade), only when the ray from the centre of the sun reaches the camera: the cube alpha towards the sun
+(cloud transmittance) above 0.5, and a depth test at the far plane of the pixel of the sun's centre (the technique of
+three.js <code>Lensflare</code>: the pixel is saved, a white quad is depth tested, the result copied to a 1 × 1 texture
+read in the vertex shader, the pixel restored), with no read-back to the CPU. High quality only. One instanced draw
+from a 1024 × 512 atlas, each quad trimmed to the non-black part of its sprite (0.87 Mpx of fill at 1000 px of view
+height instead of 3.0). Cost on an Apple M-series GPU at 1400 × 900: ~0.08 ms per frame, mostly the two framebuffer
+copies (they split the render pass on tile-based GPUs). Nothing is drawn when the sun is below the horizon, behind
+or out of the view, under the water, or with the orthographic cameras (<code>Assets/Sky/LensFlare.js</code>).</p>
 
 <div class="callout review">
   <span class="callout-title">Not modelled yet</span>

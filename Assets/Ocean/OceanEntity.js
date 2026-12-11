@@ -82,8 +82,7 @@ class OceanEntity {
       // lights: true, // https://github.com/mrdoob/three.js/issues/16656
       uniforms: {
         u_time: { value: this.time },
-        u_fogUnderwaterColor: { value: new THREE.Vector3(scene.fog.color.r, scene.fog.color.g, scene.fog.color.b)},
-        u_fogDensity: {value: scene.fog.density},
+        u_fogDensity: {value: 0}, // Fog in the air (under the water: Underwater.js)
         u_paramsTexture: {value: paramsTexture},
         u_maxEncodedWaveHeight: {value: this.oceanParams.WAVE_MAX},
         u_maxEncodedPeriod: {value : this.oceanParams.PERIOD_MAX},
@@ -197,6 +196,17 @@ class OceanEntity {
         u_rippleFoamEnabled: {value: false},
         u_rippleFoam: {value: null},
         u_rippleFoamWindow: {value: new THREE.Vector3(0, 0, 96)},    // (min x, min z, side) in metres
+        // The objects seen through the water (Assets/Ocean/Transmission.js): the objects alone, colour and depth
+        u_transmissionEnabled: {value: false},
+        u_sceneColor: {value: null},
+        u_sceneDepth: {value: null},
+        u_resolution: {value: new THREE.Vector2(1, 1)},
+        u_invViewProj: {value: new THREE.Matrix4()},
+        u_waterAbsorption: {value: new THREE.Vector3(0.9, 0.55, 0.6)},
+        u_viewProj: {value: new THREE.Matrix4()},
+        u_waterDiffuse: {value: new THREE.Vector3(0.5, 0.25, 0.35)},
+        u_objectRect: {value: new THREE.Vector4(0, 0, 1, 1)},
+        u_focalPx: {value: 500},
         // Debug views: 0 final, 1 Fresnel, 2 normal, 3 roughness, 4 ripple slopes, 5 long-wave stretch, 6 foam,
         // 7 Jacobian of the FFT sea, 8 foam by breaking scale, 9 surface slicks
         u_debugView: {value: 0},
@@ -204,6 +214,8 @@ class OceanEntity {
         // Projected grid parameters
         u_cameraModelMatrix: {value: this.gridEntity.cameraGrid.matrix},
         u_cameraGridPosition: {value: this.gridEntity.cameraGrid.position},
+        u_cameraUserPosition: {value: new THREE.Vector3()}, // Camera the grid was built for (OceanGrid.updateUniforms)
+        u_horizonDistance: {value: 1900},                    // Rays that miss the sea end there (OceanGrid.updateUniforms)
         u_cameraViewportScale: {value: new THREE.Vector2(1, 1)},
         // Special parameters for recording frames
         u_grayscale: {value: false},

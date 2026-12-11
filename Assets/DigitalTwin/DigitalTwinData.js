@@ -136,6 +136,21 @@ export async function fetchWind(lat, lon) {
 }
 
 
+// WATER DEPTH: {depth (m, positive), source (dataset of the sample, e.g. a survey or GEBCO2024)}, or null on land.
+// EMODnet Bathymetry REST service (rest.emodnet-bathymetry.eu): its digital terrain model in European seas, GEBCO
+// elsewhere. Elevations are negative under the sea level
+export async function fetchDepth(lat, lon) {
+  const url = 'https://rest.emodnet-bathymetry.eu/depth_sample?geom=' +
+    encodeURIComponent('POINT(' + wrapLon(lon).toFixed(5) + ' ' + lat.toFixed(5) + ')');
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('EMODnet Bathymetry: HTTP ' + res.status);
+  const json = await res.json();
+  const z = Number.isFinite(json.avg) ? json.avg : json.smoothed;
+  if (!Number.isFinite(z) || z >= 0) return null;
+  return { depth: -z, source: (json.reference && json.reference.identifier) || '' };
+}
+
+
 // NATURAL EARTH: named seas (to name a point)
 // Its polygons are wound counter-clockwise (GeoJSON); d3 reads them clockwise (else a polygon is the rest of the
 // sphere): any polygon larger than a hemisphere is turned round.
