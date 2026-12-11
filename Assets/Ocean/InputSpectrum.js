@@ -11,8 +11,8 @@
 // state = {fft (generateFFTSea output or null), sea (generateSea output or null), swell ([{hm0, T, dir}]),
 //          ripples (generateRipples output or null)}
 
-import { G, spectralDensity, seaSpreading } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
-import { wrappedNormal, rippleSaturation } from '/OceanTestSite/Assets/Ocean/RippleSpectrum.js';
+import { G, spectralDensity, seaSpreading } from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
+import { wrappedNormal, rippleSaturation } from '/SeaStateVirtualLab/Assets/Ocean/RippleSpectrum.js';
 
 const DEG2RAD = Math.PI / 180;
 const TWO_PI = 2 * Math.PI;

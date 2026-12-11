@@ -22,9 +22,9 @@
 // With a depth the FFT sea uses the finite-depth dispersion w^2 = g k tanh(k h) (the discrete waves, the ripples and
 // the shader stay in deep water: the ripples are deep at any depth, Phi = 1 there).
 
-import { RIPPLE_K_MIN } from '/OceanTestSite/Assets/Ocean/RippleSpectrum.js';
-import { elfouhailyParams, elfouhailyS } from '/OceanTestSite/Assets/Ocean/Elfouhaily.js';
-import { spreadingExponent, createSpreading, windOfSea, SPREAD_MODEL_IDS } from '/OceanTestSite/Assets/Ocean/DirectionalSpreading.js';
+import { RIPPLE_K_MIN } from '/SeaStateVirtualLab/Assets/Ocean/RippleSpectrum.js';
+import { elfouhailyParams, elfouhailyS } from '/SeaStateVirtualLab/Assets/Ocean/Elfouhaily.js';
+import { spreadingExponent, createSpreading, windOfSea, SPREAD_MODEL_IDS } from '/SeaStateVirtualLab/Assets/Ocean/DirectionalSpreading.js';
 export { spreadingExponent };
 
 export const G = 9.8; // Same gravity as the shader and the analysis

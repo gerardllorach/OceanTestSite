@@ -1,13 +1,13 @@
 // Figures of the documentation. Every curve is computed with the simulation's own modules (the same functions the
 // ocean runs), so the figures cannot drift from the code. Each chart exports as SVG (for the paper) and CSV.
-import * as SS from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
-import * as RS from '/OceanTestSite/Assets/Ocean/RippleSpectrum.js';
-import * as DS from '/OceanTestSite/Assets/Ocean/DirectionalSpreading.js';
-import * as EL from '/OceanTestSite/Assets/Ocean/Elfouhaily.js';
-import * as WS from '/OceanTestSite/Assets/Ocean/WindSea.js';
-import * as PB from '/OceanTestSite/Assets/Scripts/PhysicsBased.js';
-import { whitecapCoverage } from '/OceanTestSite/Assets/Ocean/Foam.js';
-import { slickField, slickCoverage, slickDamping, DEFAULT_SLICK_SETTINGS } from '/OceanTestSite/Assets/Ocean/Slicks.js';
+import * as SS from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
+import * as RS from '/SeaStateVirtualLab/Assets/Ocean/RippleSpectrum.js';
+import * as DS from '/SeaStateVirtualLab/Assets/Ocean/DirectionalSpreading.js';
+import * as EL from '/SeaStateVirtualLab/Assets/Ocean/Elfouhaily.js';
+import * as WS from '/SeaStateVirtualLab/Assets/Ocean/WindSea.js';
+import * as PB from '/SeaStateVirtualLab/Assets/Scripts/PhysicsBased.js';
+import { whitecapCoverage } from '/SeaStateVirtualLab/Assets/Ocean/Foam.js';
+import { slickField, slickCoverage, slickDamping, DEFAULT_SLICK_SETTINGS } from '/SeaStateVirtualLab/Assets/Ocean/Slicks.js';
 
 const G = SS.G;
 const TWO_PI = 2 * Math.PI;

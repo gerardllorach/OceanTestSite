@@ -14,7 +14,7 @@
 //
 // Neither defines the directional spreading.
 
-import { fullyDevelopedPeakPeriod } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
+import { fullyDevelopedPeakPeriod } from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
 
 export const G = 9.81;
 export const PM_HM0 = 0.22;              // Hm0 = PM_HM0 U10^2 / g

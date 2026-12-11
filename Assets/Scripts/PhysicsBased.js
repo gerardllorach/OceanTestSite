@@ -8,11 +8,11 @@
 // The state is shared (main.js makes it reactive as window.physicsBased): the panel edits it, the overlay at the
 // bottom-left of the screen shows it while the twin is on. Pure module: the conversions and what Generation should have.
 
-import * as WindSea from '/OceanTestSite/Assets/Ocean/WindSea.js';
-import { createSpreading, needsWind } from '/OceanTestSite/Assets/Ocean/DirectionalSpreading.js';
-import { lightWindFactor } from '/OceanTestSite/Assets/Ocean/RippleSpectrum.js';
-import { resolveSeaSettings } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
-import { omegaFromFetch } from '/OceanTestSite/Assets/Ocean/Elfouhaily.js';
+import * as WindSea from '/SeaStateVirtualLab/Assets/Ocean/WindSea.js';
+import { createSpreading, needsWind } from '/SeaStateVirtualLab/Assets/Ocean/DirectionalSpreading.js';
+import { lightWindFactor } from '/SeaStateVirtualLab/Assets/Ocean/RippleSpectrum.js';
+import { resolveSeaSettings } from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
+import { omegaFromFetch } from '/SeaStateVirtualLab/Assets/Ocean/Elfouhaily.js';
 
 export const PHYSICS_MODELS = ['pm', 'jonswap', 'tma', 'elfouhaily'];
 

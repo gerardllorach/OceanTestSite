@@ -873,7 +873,7 @@ export default {
         },
       };
       const link = document.createElement('a');
-      link.download = 'OceanTestSite_SeaStateAnalysis_' + data.generated.substring(0, 10) + '.json';
+      link.download = 'SeaStateVirtualLab_SeaStateAnalysis_' + data.generated.substring(0, 10) + '.json';
       link.href = window.URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
       link.click();
     },

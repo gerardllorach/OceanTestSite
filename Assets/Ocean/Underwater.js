@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WATER_CLARITY } from '/OceanTestSite/Assets/Ocean/Transmission.js';
+import { WATER_CLARITY } from '/SeaStateVirtualLab/Assets/Ocean/Transmission.js';
 
 // UNDER THE WATER: when the camera is below the sea surface, everything it sees is seen through water.
 //

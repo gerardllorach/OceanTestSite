@@ -35,8 +35,8 @@ export const SHADING_OPTIONS = {
   roughFresnel: { label: 'Fresnel with roughness', define: 'ROUGH_FRESNEL', default: true },
 };
 
-const STORAGE_KEY = 'OceanTestSite_quality';
-const OPTIONS_KEY = 'OceanTestSite_shadingOptions';
+const STORAGE_KEY = 'SeaStateVirtualLab_quality';
+const OPTIONS_KEY = 'SeaStateVirtualLab_shadingOptions';
 
 // Phones and tablets (iPadOS reports a Mac user agent: told apart by its touch screen)
 export function isMobileDevice() {

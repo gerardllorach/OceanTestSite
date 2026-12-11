@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { WaveProbe } from '/OceanTestSite/Assets/Objects/WaveProbe.js';
-import { RulerEntity } from '/OceanTestSite/Assets/Objects/Ruler/RulerEntity.js';
-import { BuoyEntity, BUOY_TYPES } from '/OceanTestSite/Assets/Objects/BuoysAndDrifters/BuoyEntity.js';
-import { DrifterEntity, DRIFTER_TYPES } from '/OceanTestSite/Assets/Objects/BuoysAndDrifters/DrifterEntity.js';
-import { FishingVesselEntity, VESSEL_TYPE } from '/OceanTestSite/Assets/Objects/FishingVessel/FishingVesselEntity.js';
-import { DummyEntity, DUMMY_HEIGHT } from '/OceanTestSite/Assets/Objects/Dummy/DummyEntity.js';
-import { stokesDriftOf, windOf } from '/OceanTestSite/Assets/Objects/Drift.js';
+import { WaveProbe } from '/SeaStateVirtualLab/Assets/Objects/WaveProbe.js';
+import { RulerEntity } from '/SeaStateVirtualLab/Assets/Objects/Ruler/RulerEntity.js';
+import { BuoyEntity, BUOY_TYPES } from '/SeaStateVirtualLab/Assets/Objects/BuoysAndDrifters/BuoyEntity.js';
+import { DrifterEntity, DRIFTER_TYPES } from '/SeaStateVirtualLab/Assets/Objects/BuoysAndDrifters/DrifterEntity.js';
+import { FishingVesselEntity, VESSEL_TYPE } from '/SeaStateVirtualLab/Assets/Objects/FishingVessel/FishingVesselEntity.js';
+import { DummyEntity, DUMMY_HEIGHT } from '/SeaStateVirtualLab/Assets/Objects/Dummy/DummyEntity.js';
+import { stokesDriftOf, windOf } from '/SeaStateVirtualLab/Assets/Objects/Drift.js';
 
 // OBJECT IN THE SEA (Environment > Objects): one at a time, placed at the centre of the scene (0, 0). Moored buoys stay
 // there; drifters, the vessel and the dummy drift away (Drift.js) unless drifting is turned off.

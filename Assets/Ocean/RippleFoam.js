@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SMALL_BREAKERS_GLSL } from '/OceanTestSite/Assets/Ocean/OceanShaderChunks.js';
+import { SMALL_BREAKERS_GLSL } from '/SeaStateVirtualLab/Assets/Ocean/OceanShaderChunks.js';
 
 // RIPPLE FOAM: the foam of the small breakers (waves of ~1-4 m, the ripple FFT), with memory, around the camera.
 //

@@ -1,20 +1,20 @@
 import * as THREE from 'three';
 import { Vector3 } from 'three';
-import { GLTFLoader } from '/OceanTestSite/lib/three.js/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader } from '/SeaStateVirtualLab/lib/three.js/examples/jsm/loaders/GLTFLoader.js';
 
-import { OceanGrid } from '/OceanTestSite/Assets/Ocean/OceanGrid.js';
-import {OceanProjectedGridVertShader, OceanProjectedGridFragShader} from '/OceanTestSite/Assets/Ocean/OceanProjectedGridShader.js';
+import { OceanGrid } from '/SeaStateVirtualLab/Assets/Ocean/OceanGrid.js';
+import {OceanProjectedGridVertShader, OceanProjectedGridFragShader} from '/SeaStateVirtualLab/Assets/Ocean/OceanProjectedGridShader.js';
 
-import { OceanParameters } from '/OceanTestSite/Assets/Ocean/OceanParams.js';
-import { DEFAULT_RIPPLE_SETTINGS, RIPPLE_N, generateRipples, generateDetailRipples, travelVector } from '/OceanTestSite/Assets/Ocean/RippleSpectrum.js';
-import { FFT_N } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
-import { FFTOcean } from '/OceanTestSite/Assets/Ocean/FFTOcean.js';
-import { FoamSimulation, DEFAULT_FOAM_SETTINGS, FOAM_DETAIL_N, FOAM_DETAIL_SIZE, foamCalibration, foamDetailTexture, foamRadiusLod } from '/OceanTestSite/Assets/Ocean/Foam.js';
-import { Spray } from '/OceanTestSite/Assets/Ocean/Spray.js';
-import { RippleFoam } from '/OceanTestSite/Assets/Ocean/RippleFoam.js';
-import { RippleLoop, RIPPLE_LOOP_N, RIPPLE_LOOP_FRAMES, RIPPLE_LOOP_PERIOD } from '/OceanTestSite/Assets/Ocean/RippleLoop.js';
-import { DEFAULT_SLICK_SETTINGS, SLICK_N, resolveSlickSettings, slickField, writeSlickTexture, slickCoverage, slickLayout, slickDamping } from '/OceanTestSite/Assets/Ocean/Slicks.js';
-import { QUALITY_PRESETS, SHADING_OPTIONS, initialQuality, loadShadingOptions } from '/OceanTestSite/Assets/Ocean/Quality.js';
+import { OceanParameters } from '/SeaStateVirtualLab/Assets/Ocean/OceanParams.js';
+import { DEFAULT_RIPPLE_SETTINGS, RIPPLE_N, generateRipples, generateDetailRipples, travelVector } from '/SeaStateVirtualLab/Assets/Ocean/RippleSpectrum.js';
+import { FFT_N } from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
+import { FFTOcean } from '/SeaStateVirtualLab/Assets/Ocean/FFTOcean.js';
+import { FoamSimulation, DEFAULT_FOAM_SETTINGS, FOAM_DETAIL_N, FOAM_DETAIL_SIZE, foamCalibration, foamDetailTexture, foamRadiusLod } from '/SeaStateVirtualLab/Assets/Ocean/Foam.js';
+import { Spray } from '/SeaStateVirtualLab/Assets/Ocean/Spray.js';
+import { RippleFoam } from '/SeaStateVirtualLab/Assets/Ocean/RippleFoam.js';
+import { RippleLoop, RIPPLE_LOOP_N, RIPPLE_LOOP_FRAMES, RIPPLE_LOOP_PERIOD } from '/SeaStateVirtualLab/Assets/Ocean/RippleLoop.js';
+import { DEFAULT_SLICK_SETTINGS, SLICK_N, resolveSlickSettings, slickField, writeSlickTexture, slickCoverage, slickLayout, slickDamping } from '/SeaStateVirtualLab/Assets/Ocean/Slicks.js';
+import { QUALITY_PRESETS, SHADING_OPTIONS, initialQuality, loadShadingOptions } from '/SeaStateVirtualLab/Assets/Ocean/Quality.js';
 
 class OceanEntity {
 

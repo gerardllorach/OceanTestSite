@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL, SMALL_BREAKERS_GLSL } from '/OceanTestSite/Assets/Ocean/OceanShaderChunks.js';
+import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL, SMALL_BREAKERS_GLSL } from '/SeaStateVirtualLab/Assets/Ocean/OceanShaderChunks.js';
 
 // SPRAY: droplets thrown off by the breaking crests, carried by the wind, that fall back into the sea and turn into
 // foam there. Droplets that land close together merge into one patch of foam.

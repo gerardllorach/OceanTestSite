@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL } from '/OceanTestSite/Assets/Ocean/OceanShaderChunks.js';
-import { FFTOcean } from '/OceanTestSite/Assets/Ocean/FFTOcean.js';
+import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL } from '/SeaStateVirtualLab/Assets/Ocean/OceanShaderChunks.js';
+import { FFTOcean } from '/SeaStateVirtualLab/Assets/Ocean/FFTOcean.js';
 
 // SEA SURFACE AT A FEW POINTS, FOR THE FLOATING OBJECTS (Assets/Objects)
 //

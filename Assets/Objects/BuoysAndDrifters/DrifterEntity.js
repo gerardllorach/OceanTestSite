@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FloatingObjectEntity } from '/OceanTestSite/Assets/Objects/ObjectEntity.js';
-import { SVPDrogue, DROGUE_TOP_Y } from '/OceanTestSite/Assets/Objects/BuoysAndDrifters/SVPDrogue.js';
+import { FloatingObjectEntity } from '/SeaStateVirtualLab/Assets/Objects/ObjectEntity.js';
+import { SVPDrogue, DROGUE_TOP_Y } from '/SeaStateVirtualLab/Assets/Objects/BuoysAndDrifters/SVPDrogue.js';
 
 // DRIFTERS AND FLOATS AT THE SURFACE (Environment > Objects). Small: they follow the surface closely (short natural
 // periods), a breaking crest throws them forward, and they drift (Drift.js): Stokes drift at the depth of what holds

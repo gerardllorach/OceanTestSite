@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import Stats from '/OceanTestSite/lib/three.js/examples/jsm/libs/stats.module.js';
-import { OrbitControls } from '/OceanTestSite/lib/three.js/examples/jsm/controls/OrbitControls.js';
+import Stats from '/SeaStateVirtualLab/lib/three.js/examples/jsm/libs/stats.module.js';
+import { OrbitControls } from '/SeaStateVirtualLab/lib/three.js/examples/jsm/controls/OrbitControls.js';
 
-import { SkyEntity } from '/OceanTestSite/Assets/Sky/SkyEntity.js';
-import { SUN_E } from '/OceanTestSite/Assets/Sky/Atmosphere.js';
+import { SkyEntity } from '/SeaStateVirtualLab/Assets/Sky/SkyEntity.js';
+import { SUN_E } from '/SeaStateVirtualLab/Assets/Sky/Atmosphere.js';
 
-import { OceanEntity } from '/OceanTestSite/Assets/Ocean/OceanEntity.js';
-import { spectralDensity } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
-import * as InputSpectrum from '/OceanTestSite/Assets/Ocean/InputSpectrum.js';
-import * as Quality from '/OceanTestSite/Assets/Ocean/Quality.js';
+import { OceanEntity } from '/SeaStateVirtualLab/Assets/Ocean/OceanEntity.js';
+import { spectralDensity } from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
+import * as InputSpectrum from '/SeaStateVirtualLab/Assets/Ocean/InputSpectrum.js';
+import * as Quality from '/SeaStateVirtualLab/Assets/Ocean/Quality.js';
 
-import { TextMeshEntity } from '/OceanTestSite/Assets/TextMesh/TextMeshEntity.js';
+import { TextMeshEntity } from '/SeaStateVirtualLab/Assets/TextMesh/TextMeshEntity.js';
 
-import { ObjectsManager } from '/OceanTestSite/Assets/Objects/ObjectsManager.js';
-import { Transmission, OBJECT_LAYER, WATER_CLARITY } from '/OceanTestSite/Assets/Ocean/Transmission.js';
-import { underwater } from '/OceanTestSite/Assets/Ocean/Underwater.js';
+import { ObjectsManager } from '/SeaStateVirtualLab/Assets/Objects/ObjectsManager.js';
+import { Transmission, OBJECT_LAYER, WATER_CLARITY } from '/SeaStateVirtualLab/Assets/Ocean/Transmission.js';
+import { underwater } from '/SeaStateVirtualLab/Assets/Ocean/Underwater.js';
 
 import { Recorder } from './Recorder.js';
 
@@ -494,7 +494,7 @@ class SceneManager{
       .then(function(content) {
         let blobUrl = URL.createObjectURL(content);
         let link = document.createElement('a');
-        link.download = 'OceanTestSite_StereoCameras_' + nowDateISO.substring(0,10) + '.zip';
+        link.download = 'SeaStateVirtualLab_StereoCameras_' + nowDateISO.substring(0,10) + '.zip';
         link.href = blobUrl;
         link.click();
         link.delete;
@@ -560,7 +560,7 @@ class SceneManager{
     .then(function(content) {
       let blobUrl = URL.createObjectURL(content);
       let link = document.createElement('a');
-      link.download = 'OceanTestSite_WaveHeights_' + nowDateISO.substring(0,10) + '.zip';
+      link.download = 'SeaStateVirtualLab_WaveHeights_' + nowDateISO.substring(0,10) + '.zip';
       link.href = blobUrl;
       link.click();
       link.delete;

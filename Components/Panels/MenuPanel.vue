@@ -3,7 +3,7 @@
 
     <!-- Links and options -->
     <div class="menu-links">
-      <a href="https://github.com/gerardllorach/OceanTestSite" target="_blank" rel="noopener noreferrer"
+      <a href="https://github.com/gerardllorach/SeaStateVirtualLab" target="_blank" rel="noopener noreferrer"
         title="Open the source code on GitHub (external page)">
         <button class="clickable">
           <svg height="16" width="16" viewBox="0 0 16 16" aria-hidden="true">

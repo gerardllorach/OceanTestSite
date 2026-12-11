@@ -132,7 +132,7 @@ const ATTRIBUTIONS = {
   Buoys: 'dataset',
   Drifters: 'dataset',
   Vessels: 'trawler',
-  People: 'Rescue dummy: low-poly model made for OceanTestSite (Assets/Objects/Dummy/buildDummy.py), after the Ruth Lee water rescue dummies.',
+  People: 'Rescue dummy: low-poly model made for Sea State Virtual Lab (Assets/Objects/Dummy/buildDummy.py), after the Ruth Lee water rescue dummies.',
 };
 
 export default {

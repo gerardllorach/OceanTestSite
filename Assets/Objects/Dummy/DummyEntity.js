@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ObjectEntity, OBJECTS_PATH } from '/OceanTestSite/Assets/Objects/ObjectEntity.js';
-import { Ragdoll, BONE_MAP, restPositionsFromBones } from '/OceanTestSite/Assets/Objects/Dummy/Ragdoll.js';
-import { driftVelocity } from '/OceanTestSite/Assets/Objects/Drift.js';
+import { ObjectEntity, OBJECTS_PATH } from '/SeaStateVirtualLab/Assets/Objects/ObjectEntity.js';
+import { Ragdoll, BONE_MAP, restPositionsFromBones } from '/SeaStateVirtualLab/Assets/Objects/Dummy/Ragdoll.js';
+import { driftVelocity } from '/SeaStateVirtualLab/Assets/Objects/Drift.js';
 
 // WATER RESCUE DUMMY (Environment > Objects): a low-poly mannequin in an orange coverall (like the Ruth Lee dummies),
 // RescueDummy.glb (built by buildDummy.py: 3.3k triangles, 17 bones, ~240 KB), floating as a ragdoll (Ragdoll.js).

@@ -31,7 +31,7 @@
 // With spreadMode 'sea', D is the spreading of the FFT sea, D(f, theta) around its mean direction (Assets/Ocean/
 // DirectionalSpreading.js), continued into the ripple band: a narrow sea (e.g. Goda s_max 100) has narrow ripples too.
 
-import { elfouhailyParams, elfouhailyB, ELF_K_END } from '/OceanTestSite/Assets/Ocean/Elfouhaily.js';
+import { elfouhailyParams, elfouhailyB, ELF_K_END } from '/SeaStateVirtualLab/Assets/Ocean/Elfouhaily.js';
 
 const G = 9.8; // Same gravity as the shader and gerstner.js
 const DEG2RAD = Math.PI / 180;

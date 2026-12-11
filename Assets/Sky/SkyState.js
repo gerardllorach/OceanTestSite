@@ -16,7 +16,7 @@
 // Units: SUN_E is the sun irradiance at the top of the atmosphere. It is chosen so that the daytime sky radiance is of
 // the order of 1 (the brightness of the sky before this module), so that the exposure of a day scene is ~1.
 
-import * as Astronomy from '/OceanTestSite/lib/astronomy-engine/astronomy.js';
+import * as Astronomy from '/SeaStateVirtualLab/lib/astronomy-engine/astronomy.js';
 import { ATMOSPHERE, SUN_E, SUN_ANGULAR_RADIUS, MOON_ANGULAR_RADIUS } from './Atmosphere.js';
 
 // Boia del Somorrostro (Barcelona), the buoy of boiasomorrostro (MapBuoyLocation.vue)

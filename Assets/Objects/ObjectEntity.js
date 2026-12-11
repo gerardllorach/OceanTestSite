@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader } from '/OceanTestSite/lib/three.js/examples/jsm/loaders/GLTFLoader.js';
-import { FloatingBody } from '/OceanTestSite/Assets/Objects/FloatingBody.js';
-import { underwater } from '/OceanTestSite/Assets/Ocean/Underwater.js';
-import { OBJECT_LAYER } from '/OceanTestSite/Assets/Ocean/Transmission.js';
-import { driftVelocity } from '/OceanTestSite/Assets/Objects/Drift.js';
+import { GLTFLoader } from '/SeaStateVirtualLab/lib/three.js/examples/jsm/loaders/GLTFLoader.js';
+import { FloatingBody } from '/SeaStateVirtualLab/Assets/Objects/FloatingBody.js';
+import { underwater } from '/SeaStateVirtualLab/Assets/Ocean/Underwater.js';
+import { OBJECT_LAYER } from '/SeaStateVirtualLab/Assets/Ocean/Transmission.js';
+import { driftVelocity } from '/SeaStateVirtualLab/Assets/Objects/Drift.js';
 
 // OBJECTS IN THE SEA (Environment > Objects, ObjectsManager.js): shared loading and floating behaviour.
 //
@@ -15,7 +15,7 @@ const loadingManager = new THREE.LoadingManager();
 const loader = new GLTFLoader(loadingManager);
 const cache = new Map(); // url -> Promise<gltf>
 
-export const OBJECTS_PATH = '/OceanTestSite/Assets/Objects/';
+export const OBJECTS_PATH = '/SeaStateVirtualLab/Assets/Objects/';
 
 export function loadGLTF(url) {
   if (!cache.has(url)) {

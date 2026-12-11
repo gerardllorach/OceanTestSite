@@ -1,5 +1,5 @@
-import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL, SMALL_BREAKERS_GLSL } from '/OceanTestSite/Assets/Ocean/OceanShaderChunks.js';
-import { UNDERWATER_GLSL } from '/OceanTestSite/Assets/Ocean/Underwater.js';
+import { FOAM_STATE_GLSL, FOAM_DISPLACEMENT_GLSL, SMALL_BREAKERS_GLSL } from '/SeaStateVirtualLab/Assets/Ocean/OceanShaderChunks.js';
+import { UNDERWATER_GLSL } from '/SeaStateVirtualLab/Assets/Ocean/Underwater.js';
 
 // https://threejs.org/docs/index.html#api/en/materials/ShaderMaterial
 // https://threejs.org/docs/#api/en/renderers/webgl/WebGLProgram -- cameraPosition matrices etc...
@@ -21,7 +21,7 @@ import { UNDERWATER_GLSL } from '/OceanTestSite/Assets/Ocean/Underwater.js';
 // https://brandenstrochinsky.blogspot.com/2016/06/water-effect.html
 // Screen space reflections (SSR)
 // https://www.youtube.com/watch?v=K2rs7K4y_sY&ab_channel=NullPointer
-// /OceanTestSite/lib/three.js/examples/?q=post#webgl_postprocessing_ssr
+// /SeaStateVirtualLab/lib/three.js/examples/?q=post#webgl_postprocessing_ssr
 // Mirror reflection
 // http://www.shiplab.hials.org/app/simulator/Elias/
 

@@ -1,4 +1,4 @@
-import { spectralDensity, G } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
+import { spectralDensity, G } from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
 
 // DRIFT OF THE FLOATING OBJECTS (ObjectsManager.js). The waves of the simulation are linear: their particles move on
 // closed orbits and carry nothing. What makes a floating object drift is, here:

@@ -1,4 +1,4 @@
-import { FloatingObjectEntity } from '/OceanTestSite/Assets/Objects/ObjectEntity.js';
+import { FloatingObjectEntity } from '/SeaStateVirtualLab/Assets/Objects/ObjectEntity.js';
 
 // MOORED BUOYS (Environment > Objects). Same physics for all (FloatingBody.js); what changes is the size of the hull,
 // which sets the waves they feel (the surface is averaged over the hull) and how fast they respond.

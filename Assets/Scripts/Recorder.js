@@ -12,8 +12,8 @@ https://doi.org/10.1016/j.ocemod.2018.06.007
 // Inclination: 25º
 
 import * as THREE from 'three';
-import { OceanEntity } from '/OceanTestSite/Assets/Ocean/OceanEntity.js';
-import { GLTFLoader } from '/OceanTestSite/lib/three.js/examples/jsm/loaders/GLTFLoader.js';
+import { OceanEntity } from '/SeaStateVirtualLab/Assets/Ocean/OceanEntity.js';
+import { GLTFLoader } from '/SeaStateVirtualLab/lib/three.js/examples/jsm/loaders/GLTFLoader.js';
 
 class Recorder {
 
@@ -110,7 +110,7 @@ class Recorder {
     // Load mesh
     let gltfLoader = new GLTFLoader();
 
-    gltfLoader.load('/OceanTestSite/Assets/Objects/Calibration/CheckerBoard.glb', (gltf) => {
+    gltfLoader.load('/SeaStateVirtualLab/Assets/Objects/Calibration/CheckerBoard.glb', (gltf) => {
 
       let checkerboard = gltf.scene.children[0];
       this.scene.add(checkerboard);
@@ -178,7 +178,7 @@ class Recorder {
       .then(function(content) {
         let blobUrl = URL.createObjectURL(content);
         let link = document.createElement('a');
-        link.download = 'OceanTestSite_CalibrationStereoCameras.zip';
+        link.download = 'SeaStateVirtualLab_CalibrationStereoCameras.zip';
         link.href = blobUrl;
         link.click();
         link.delete;

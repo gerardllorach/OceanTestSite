@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { OBJECT_LAYER } from '/OceanTestSite/Assets/Ocean/Transmission.js';
-import { underwater } from '/OceanTestSite/Assets/Ocean/Underwater.js';
+import { OBJECT_LAYER } from '/SeaStateVirtualLab/Assets/Ocean/Transmission.js';
+import { underwater } from '/SeaStateVirtualLab/Assets/Ocean/Underwater.js';
 
 // TETHER AND DROGUE OF THE SVP DRIFTER (DrifterEntity.js): a chain of bones, moved by a hanging rope.
 //

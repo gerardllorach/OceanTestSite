@@ -1,4 +1,4 @@
-import { FloatingObjectEntity } from '/OceanTestSite/Assets/Objects/ObjectEntity.js';
+import { FloatingObjectEntity } from '/SeaStateVirtualLab/Assets/Objects/ObjectEntity.js';
 
 // FISHING VESSEL (Environment > Objects): a 20 m trawler, drifting with its engine stopped (no forward speed), at the
 // heading set in the panel (it does not turn to the wind).

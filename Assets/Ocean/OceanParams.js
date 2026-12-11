@@ -27,7 +27,7 @@ MeanDir_ADCPWaves : Direction (from) mean of waves {mean wave direction} on the 
 Unidir_Ind_ADCP_Waves : Unidirectivity index of waves on the water body by acoustic doppler wave array and computation using protocol of Barstow et al. (1991)
 */
 
-import { generateSea, generateFFTSea, DEFAULT_SEA_SETTINGS, FFT_N } from '/OceanTestSite/Assets/Ocean/SeaSpectrum.js';
+import { generateSea, generateFFTSea, DEFAULT_SEA_SETTINGS, FFT_N } from '/SeaStateVirtualLab/Assets/Ocean/SeaSpectrum.js';
 
 // The sea is made of layers:
 //  - FFT sea: the spectrum of the sea state (JONSWAP / Pierson-Moskowitz from the sea state parameters, Assets/Ocean/

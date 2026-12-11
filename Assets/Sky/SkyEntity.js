@@ -9,7 +9,7 @@
 // - The sky cube is also the water's reflection and ambient light (onSkyCube).
 
 import * as THREE from 'three';
-import { UNDERWATER_GLSL } from '/OceanTestSite/Assets/Ocean/Underwater.js';
+import { UNDERWATER_GLSL } from '/SeaStateVirtualLab/Assets/Ocean/Underwater.js';
 import * as SkyState from './SkyState.js';
 import { Atmosphere, ATMOSPHERE_GLSL, MULTISCATTERING_GLSL, SUN_E, SUN_ANGULAR_RADIUS, MOON_ANGULAR_RADIUS } from './Atmosphere.js';
 import { SkyCube, SKY_RADIANCE_GLSL } from './SkyCube.js';

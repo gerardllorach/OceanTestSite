@@ -3,14 +3,14 @@
 
 // Load classes
 // SceneManager
-import SceneManager from "/OceanTestSite/Assets/Scripts/SceneManager.js"
+import SceneManager from "/SeaStateVirtualLab/Assets/Scripts/SceneManager.js"
 window.SceneManager = SceneManager;
 // DataManager
-// import DataManager from "/OceanTestSite/data/DataManager.js"
+// import DataManager from "/SeaStateVirtualLab/data/DataManager.js"
 // window.DataManager = DataManager;
 
 // WMS Data Retriever
-import WMSDataRetriever from '/OceanTestSite/Assets/Scripts/WMSDataRetriever.js';
+import WMSDataRetriever from '/SeaStateVirtualLab/Assets/Scripts/WMSDataRetriever.js';
 window.WMSDataRetriever = WMSDataRetriever;
 
 // Ocean Analysis (virtual wave buoy) and its charts
@@ -48,7 +48,7 @@ window.digitalTwin = Vue.reactive({
 
 // Unit of every wind speed in the app (WindSea.WIND_UNITS), as in VISOC: a click on a wind unit goes to the next one,
 // everywhere. Remembered in this browser (when storage is available)
-const WIND_UNIT_KEY = 'OceanTestSite.windUnit';
+const WIND_UNIT_KEY = 'SeaStateVirtualLab.windUnit';
 let windUnitIndex = 0;
 try { windUnitIndex = Math.max(0, WindSea.WIND_UNITS.findIndex(u => u.unit == localStorage.getItem(WIND_UNIT_KEY))); } catch (e) { }
 window.windUnit = Vue.reactive({
@@ -59,7 +59,7 @@ window.windUnit = Vue.reactive({
   },
 });
 // Same for the wave heights of the Digital twin (DigitalTwinData.HEIGHT_UNITS: m, ft)
-const HEIGHT_UNIT_KEY = 'OceanTestSite.heightUnit';
+const HEIGHT_UNIT_KEY = 'SeaStateVirtualLab.heightUnit';
 let heightUnitIndex = 0;
 try { heightUnitIndex = Math.max(0, DigitalTwinData.HEIGHT_UNITS.findIndex(u => u.unit == localStorage.getItem(HEIGHT_UNIT_KEY))); } catch (e) { }
 window.heightUnit = Vue.reactive({
@@ -102,7 +102,7 @@ const { loadModule } = window['vue3-sfc-loader'];
 
 const app = Vue.createApp({
   components: {
-    'app-manager': Vue.defineAsyncComponent(() => loadModule('/OceanTestSite/Components/AppManager.vue', options)),
+    'app-manager': Vue.defineAsyncComponent(() => loadModule('/SeaStateVirtualLab/Components/AppManager.vue', options)),
   },
   template: '<app-manager></app-manager>'
 });

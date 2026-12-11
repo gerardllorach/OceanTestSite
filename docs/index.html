@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OceanTestSite Technical Notes</title>
-<meta name="description" content="Technical documentation of OceanTestSite: FFT cascades, Jacobian crest sharpening, ripples, whitecaps, surface slicks, ocean shading, wave spectra and the wind-driven and digital-twin generation levels.">
+<title>Sea State Virtual Lab Technical Notes</title>
+<meta name="description" content="Technical documentation of Sea State Virtual Lab: FFT cascades, Jacobian crest sharpening, ripples, whitecaps, surface slicks, ocean shading, wave spectra and the wind-driven and digital-twin generation levels.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
 <link rel="stylesheet" href="docs.css">
-<script type="importmap">{ "imports": { "three": "/OceanTestSite/lib/three.js/three.module.js" } }</script>
+<script type="importmap">{ "imports": { "three": "/SeaStateVirtualLab/lib/three.js/three.module.js" } }</script>
 </head>
 <body>
 <div class="layout">
@@ -67,7 +67,7 @@
 <article>
 
 <header class="doc-header" id="overview">
-  <div class="meta"><span>OceanTestSite · technical documentation</span><span class="chip">draft, basis for a paper</span>
+  <div class="meta"><span>Sea State Virtual Lab · technical documentation</span><span class="chip">draft, basis for a paper</span>
     <button class="btn" id="theme-toggle" type="button">Light / dark</button></div>
   <h1>A real-time spectral ocean, from swell to capillary ripples</h1>
   <div class="meta"><span>Describes the code at commit <code>786144b</code> (“added surface slicks”), 1 December 2026.</span>
@@ -76,7 +76,7 @@
 
 <div class="abstract">
   <b>Abstract</b>
-  OceanTestSite renders, in a web browser and in real time, a sea surface that is a random realisation of a
+  Sea State Virtual Lab renders, in a web browser and in real time, a sea surface that is a random realisation of a
   directional wave spectrum over five orders of magnitude of wavelength: from the swell and the wind sea (hundreds of
   metres) to centimetre ripples, and below the pixel as an anisotropic roughness. Two GPU FFT cascades
   (Tessendorf 2001) carry the sea and the ripples; a precomputed looping texture carries the millimetre-to-centimetre
